@@ -1,0 +1,26 @@
+name: windows-debug
+
+on:
+  pull_request:
+
+jobs:
+  script:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+      - name: individual script tests
+        run: |
+          set +e
+          for t in handlers failing hosted api database no_scripts; do
+            echo "=== script_test.$t ==="
+            odin test tests/script -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_NAMES="script_test.$t" ${ODIN_FLAGS:+"$ODIN_FLAGS"}
+            echo "=== script_test.$t status $? ==="
+          done
+          exit 0
+      - name: whole script suite one thread
+        run: |
+          odin test tests/script -define:ODIN_TEST_THREADS=1 ${ODIN_FLAGS:+"$ODIN_FLAGS"}
