@@ -226,14 +226,19 @@ pump_until :: proc(sv: ^server.Server, s: ^server.Script, flag: string, max: int
 
 @(test)
 hosted :: proc(t: ^testing.T) {
+	testing.expect(t, true, "HOSTED starting")
+	fmt.eprintln("HOSTED starting")
 	if !testing.expect(t, net.net_init(), "ENet starts") do return
+	fmt.eprintln("HOSTED net init done")
 	defer net.net_shutdown()
 	config := res.DEFAULT_SERVER_CONFIG
 	config.server.hostname = "script test"
 	config.server.port = PORT
 	sv := new(server.Server)
 	defer free(sv)
+	fmt.eprintln("HOSTED server allocated")
 	if !testing.expectf(t, server.server_init(sv, {config = &config, data_dir = game.DATA_DIR, first_map = "ctf_Ash"}), "a server on port %d for the script", PORT) do return
+	fmt.eprintln("HOSTED server initialized")
 	defer server.server_destroy(sv)
 
 	path := write_scripts(t, "soldatreloaded_script_hosted", {{"main.lua", HOSTED}})

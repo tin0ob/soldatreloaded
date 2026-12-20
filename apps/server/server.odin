@@ -1,5 +1,6 @@
 package server
 
+import "core:fmt"
 import "core:log"
 import "core:path/filepath"
 import "core:strings"
@@ -139,21 +140,21 @@ Last_Ban :: struct {
 // Everything up on `options`: the map loaded, the port listening, the bots in. False,
 // with the reason logged, and nothing to close.
 server_init :: proc(sv: ^Server, options: Options) -> bool {
-	log.infof("DBG server_init 1 start")
+	fmt.eprintln("DBG server_init 1 start")
 	config := options.config
 	sv^ = {options = options, rng = {u64(time.now()._nsec) | 1}}
 	sv.settings = settings_from(config, options.weapons)
 	if options.gather do gather_tune_settings(&sv.settings)
 	sv.game = new(game.Game)
 	sv.streams = new([MAX_PLAYERS]net.Server_Stream)
-	log.infof("DBG server_init 2 game_init")
+	fmt.eprintln("DBG server_init 2 game_init")
 	if !game.game_init(sv.game, sv.settings, authority = true) {
 		server_destroy(sv)
 		return false
 	}
-	log.infof("DBG server_init 3 maps_list")
+	fmt.eprintln("DBG server_init 3 maps_list")
 	maps_list(sv)
-	log.infof("DBG server_init 4 map_file")
+	fmt.eprintln("DBG server_init 4 map_file")
 	first := options.first_map
 	if file, found := map_file_name(sv, first); found do first = file
 	if first == "" do first = next_map_after(sv, "")
@@ -162,16 +163,16 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 		server_destroy(sv)
 		return false
 	}
-	log.infof("DBG server_init 5 game_start_round")
+	fmt.eprintln("DBG server_init 5 game_start_round")
 	if !game.game_start_round(sv.game, first, seed = game.rng_next(&sv.rng)) {
 		server_destroy(sv)
 		return false
 	}
-	log.infof("DBG server_init 6 map_identify")
+	fmt.eprintln("DBG server_init 6 map_identify")
 	sv.round = 1
 	utils.short_string_set(&sv.map_name, first)
 	map_identify(sv)
-	log.infof("DBG server_init 7 net")
+	fmt.eprintln("DBG server_init 7 net")
 	net.wire_queue_init(&sv.words)
 	for &cooldown in sv.vote_cooldown do cooldown = -1
 	sv.vote.starter = nil
@@ -184,9 +185,9 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 		return false
 	}
 	net.net_answer_queries(&sv.link, answer_query, sv)
-	log.infof("DBG server_init 8 lists_load")
+	fmt.eprintln("DBG server_init 8 lists_load")
 	lists.lists_load(&sv.lists, config, options.config_path)
-	log.infof("DBG server_init 9 bots")
+	fmt.eprintln("DBG server_init 9 bots")
 
 	if options.gather {
 		if !gather_init(sv) {
