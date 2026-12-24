@@ -104,7 +104,7 @@ offline_step :: proc(match: ^Match, config: ^res.Client_Config) -> sim.Command {
 	match.sequence += 1
 	aim := draw.camera_to_world(match.camera, input.input_aim_cursor(&match.input, config.controls.classic_mouse))
 	me := &game.world.soldiers[match.me]
-	commands[match.me] = input.input_take_command(&match.input, match.sequence, aim, config.controls.legacy_flag_throw, config.controls.glide_roll, me.active && !me.body.on_ground)
+	commands[match.me] = input.input_take_command(&match.input, match.sequence, aim, config.controls.legacy_flag_throw, config.controls.glide_roll, me.active && !me.body.on_ground, config.controls.classic_mouse)
 	if brutal, asked := match.suicide.?; asked { // /kill, as a server asks it for a player
 		sim.world_ask_kill(&game.world, match.me, brutal)
 		match.suicide = nil

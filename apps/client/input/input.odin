@@ -44,6 +44,7 @@ Input :: struct {
 	view:    [2]f32,      // the view's size it was last kept in, so a resized window keeps its place
 	clicked: bool,        // a menu took the left button's press: it is no bind's until let go
 	alone:   sim.Buttons, // of the CONFLICTING buttons, the one a tick last had alone
+	last:    sim.Buttons, // classic: the buttons the last tick read, which this tick acts on
 	spent:   Maybe(int),  // the number key a menu took: no menu's again until it is let go (input_held_digit)
 }
 
@@ -85,6 +86,7 @@ input_start :: proc(input: ^Input, view: [2]f32) {
 input_centre :: proc(input: ^Input) {
 	input.cursor, input.prev, input.aim = input.view / 2, input.view / 2, input.view / 2
 	input.pending = {}
+	input.last = {}
 }
 
 // Each frame's mouse motion, already times the sensitivity: the live pointer moves with
@@ -121,10 +123,11 @@ input_cursor_between :: proc(input: ^Input, alpha: f32, classic := false) -> [2]
 	return input.prev + (to - input.prev) * alpha
 }
 
-// The cursor the game aims with this tick: classic at the tick's start, otherwise the
-// live pointer as it is.
+// The cursor the game aims with this tick, and the camera leads toward: classic the
+// previous tick's, where the drawn cursor starts, as Soldat 1.7.1 reads the mouse after
+// its tick for the next one; otherwise the live pointer as it is.
 input_aim_cursor :: proc(input: ^Input, classic := false) -> [2]f32 {
-	return input.aim if classic else input.cursor
+	return input.prev if classic else input.cursor
 }
 
 // Hold the cursor at `at`, as the emote wheel does while it owns the mouse: in classic
@@ -222,9 +225,14 @@ input_held_digit :: proc(input: ^Input) -> (digit: int, held: bool) {
 // together throw the flag too, as the original's LocalInput has it. With `glide_roll`
 // off (its default in the client's settings), an airborne Crouch + direction + Jet is
 // sent without the crouch, so the move the server would start never begins and the jets
-// behave as they did before it existed.
-input_take_command :: proc(input: ^Input, sequence: u32, aim: [2]f32, legacy_flag_throw := false, glide_roll := true, airborne := false) -> sim.Command {
-	command := sim.Command{sequence = sequence, buttons = input.held + input.pressed, aim = aim}
+// behave as they did before it existed. With `classic`, the tick acts on the buttons the
+// last tick read, as Soldat 1.7.1 reads its keys after its tick for the next one; the
+// presses are kept for it, and the rules after it see the tick that acts on them.
+input_take_command :: proc(input: ^Input, sequence: u32, aim: [2]f32, legacy_flag_throw := false, glide_roll := true, airborne := false, classic := false) -> sim.Command {
+	buttons := input.held + input.pressed
+	if classic do buttons, input.last = input.last, buttons
+	else do input.last = {}
+	command := sim.Command{sequence = sequence, buttons = buttons, aim = aim}
 	command.buttons = one_at_a_time(input, command.buttons)
 	if legacy_flag_throw && (sim.Buttons{.Jump, .Crouch} <= command.buttons) do command.buttons += {.Flag_Throw}
 	if !glide_roll && airborne && (sim.Buttons{.Crouch, .Jet} <= command.buttons) &&
