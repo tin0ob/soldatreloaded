@@ -16,4 +16,8 @@ discord_queue_embed_has_names_and_snowflakes :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(body, `[How to play](https://soldat.c0ns.gripe/tutorial)`), "how-to-play link")
 	testing.expect(t, strings.contains(body, `[Download for Windows & Linux](https://soldat.c0ns.gripe/downloads)`), "download link")
 	testing.expect(t, strings.contains(body, `"attachments":[]`), "empty attachments")
+
+	labeled := discord_queue_body([]string{"Anna"}, []string{"Anna"}, "Mach")
+	defer delete(labeled)
+	testing.expect(t, strings.contains(labeled, "🇺🇸 SR Mach Queue [ "), "the protocol labels the queue")
 }

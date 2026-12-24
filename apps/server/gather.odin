@@ -2244,6 +2244,7 @@ gather_tick :: proc(sv: ^Server) {
 		return
 	}
 	if g.worker do gather_worker_tick(sv)
+	gather_discord_queue_check(sv)
 	social_poll(sv) // new social_messages rows, delivered as Chat
 	ssm_tick(sv) // the waiting room's Super Soldat Mates free-for-all
 	// Both waiting-room mini-games tick independently: the deathmatch keeps its own map,

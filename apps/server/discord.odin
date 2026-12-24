@@ -13,6 +13,7 @@ import "core:strings"
 import "core:thread"
 
 import "../../core/http"
+import network "../../core/network"
 import "../../core/utils"
 
 DISCORD_QUEUE_ENV :: "DISCORD_QUEUE_WEBHOOK"
@@ -49,9 +50,14 @@ discord_json_string :: proc(b: ^strings.Builder, value: string) {
 
 // The exact webhook payload: the queue embed with the names in the six slots, each name
 // linked to the player's profile on the website when the account is known.
-discord_queue_body :: proc(names, usernames: []string) -> string {
+discord_queue_body :: proc(names, usernames: []string, queue_name := "") -> string {
 	desc := strings.builder_make()
-	strings.write_string(&desc, "🇺🇸 SR Queue [ ")
+	strings.write_string(&desc, "🇺🇸 SR ")
+	if queue_name != "" {
+		strings.write_string(&desc, queue_name)
+		strings.write_byte(&desc, ' ')
+	}
+	strings.write_string(&desc, "Queue [ ")
 	for i in 0 ..< GATHER_QUEUE_SIZE {
 		if i > 0 do strings.write_string(&desc, " · ")
 		name := names[i] if i < len(names) else ""
@@ -118,7 +124,7 @@ discord_queue_post :: proc(body: string) {
 // post a message until the queue changes.
 gather_discord_queue_check :: proc(sv: ^Server) {
 	g := &sv.gather
-	if !g.lobby || !g.enabled || g.db.conn == nil do return
+	if g.worker || !g.enabled || g.db.conn == nil do return
 	if g.queue_kind != .Open do return
 	ids: [GATHER_QUEUE_SIZE]i64
 	names: [GATHER_QUEUE_SIZE]string
@@ -147,5 +153,5 @@ gather_discord_queue_check :: proc(sv: ^Server) {
 	if !changed do return
 	g.discord_queue_ids = ids
 	g.discord_queue_count = count
-	discord_queue_post(discord_queue_body(names[:count] if count > 0 else nil, usernames[:count] if count > 0 else nil))
+	discord_queue_post(discord_queue_body(names[:count] if count > 0 else nil, usernames[:count] if count > 0 else nil, network.protocol_name(sv.options.protocol)))
 }
