@@ -216,6 +216,33 @@ server's counts the states it dropped (ServerStream). The headless tests hold th
 (tests/rewind_test.c), the streams and their sizes (tests/stream_test.c). Every commit
 that changes the netcode says what it measured, on what line.
 
+**The netlab** (tests/netlab) runs the real server and real clients in one process, a tick at a
+time, on a network made up in memory (core/nettrace/fake_net.odin): delay, jitter, loss and
+copies each way, changed when a test likes, with ENet's promises kept and every fault from
+a seed, so a run is the same packets every time. A test says what each player does and
+checks either side on any tick. A check that fails prints the last ticks on the console,
+and writes the whole run to `build/netlab/<test>.txt`: how the server and each client had
+the world each tick, and every packet sent, what became of it, and its fields in words
+(core/nettrace/inspect.odin). The same run goes to `<test>.nettrace`, and a passing one's too
+with `-define:NETLAB_SAVE=true`, for the netview (apps/netview), which lists them by the number
+their test's name starts with (`r01_` on, the strips' `bug_01_`, `loss_01_`, `push_01_`, `race_01_`, `hack_01_` and `other_01_`), in the order written: two clients' worlds side by
+side (a lone one's beside the server's, on the right), and the server's between them if asked for, a tick at a time, with every shot and hit
+as each had it, the messages on their way between them and what each held. A trace opens only in the build that made it. The netlab leaves out ENet's throttle and timeouts, which the tests
+on real sockets still meet. NMS's wire alone.
+
+**The netplay** (apps/netplay, `scripts/netplay.sh`) is for trying it by hand: the real server, my
+game, and neural bots as clients, each over a UDP relay of its own (relay.odin) that adds a ping,
+jitter, loss and drops. ENet meets them as on a real line, its throttle and timeouts too, which
+the netlab leaves out.
+
+A moment marked in it (F8 in my game, MARK in its window) is kept for the netview, 10 seconds
+either side unless set otherwise, as a `.nettrace` in `build/netlab`: every side's world by the
+tick, and what every line carried. The last seconds are always in hand (capture.odin): the server
+and the bots are in the netplay itself, and my game, opened with `-nettrace:<port>`, sends it each
+of its ticks over the loopback (core/nettrace/tap.odin). The sides' clocks are their own, so their
+ticks are laid over one row by when they came, within a tick or two (live.odin); the messages are
+read out of ENet's datagrams (datagrams.odin). It has room for my game and the first five bots.
+
 **Eats**, hits my own bullets made on my screen that the server never awarded, are
 counted on the client (core/network/eats.odin): each Hit of mine with damage waits for
 the server's Damage of it on that soldier, a round trip and the view's lead behind the
@@ -253,7 +280,22 @@ in it moved) matched the client's view on 99% of ticks rather than 83%, and chan
 count beyond the noise: the difference is a fraction of a unit, inside a body. It doubled
 the server's stepping of the soldiers, and was not kept. Nor was a shot carrying the word
 each soldier it met was stepped from: at 10% loss, a third of the ticks stepped, none was
-eaten. What is left is one hit or so in a thousand, with no cause in common.
+eaten. What is left is one hit or so in a thousand, with no cause in common on
+these lines.
+
+Jitter on the target's line makes more of them, whatever the shooter's is like. The server has a
+soldier stand while its packets are late and moves it all of their way in the tick they come; the
+shooter's screen shows that tick as the one before stepped on by one. For that one tick the two have
+the target in different places, and a shot that crosses it then can hit in one and miss in the other,
+with the bullet itself the same in both. In the netlab, over four guns at 4 ticks each way, 0.15% of
+hits were eaten with no jitter, 0.46% with 1 tick, 0.54% with 3, 0.78% with 6, and 0.61% with 3 on the
+target's line alone. The strip `bug_04_hit_not_counted` is one such shot. An M79 round
+does the same (`bug_05_explosion_elsewhere`): it goes off on the target on the shooter's screen, and
+flies on to go off elsewhere on the server.
+
+One's own blast is judged against where one is when the server hears of the shot, not where one was as
+it went off: a shot is run forward, but its owner isn't put back. So a boost whose shot comes late does
+less damage or none, and throws one as far as ever (`push_05_barrel_boost_late_packets`).
 
 ## The order of work
 

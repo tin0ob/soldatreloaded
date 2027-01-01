@@ -21,6 +21,7 @@ package match
 //   commands.odin  what a key or the prompt's slash asks: the binds' commands
 //   mutes.odin     my own mutes
 //   watch.odin     the camera while I watch: whom it follows, the free camera, a tracked shot
+//   tap.odin       the netplay told of my ticks, and of a moment I mark in it
 //   demos.odin     a demo recorded as I play, and a demo played
 //   hud.odin       the HUD: its facts each frame, the keys its menus take and their choices
 //                  carried out, and when the weapons menu comes up by itself
@@ -396,6 +397,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 	}
 	if match.mode == .Demo && !match.render do clip_audio_follow(match) // its voice, in step after its ticks
 	if match.mode != .Offline do line_second(match, dt)
+	if match.mode == .Online do tap_frame(match)
 
 	offsets: ^[sim.MAX_PLAYERS][2]f32
 	if match.mode == .Online {

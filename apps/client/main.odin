@@ -128,7 +128,8 @@ main :: proc() {
 	// the game runs from its install, where data/ and its config are
 	link, linked := link_arg()
 	if linked {
-		if dir, err := os.get_executable_directory(context.temp_allocator); err == nil do os.set_working_directory(dir)
+		// (a build from the source isn't in one, and stays where it was started)
+		if dir, err := os.get_executable_directory(context.temp_allocator); err == nil && os.exists(utils.temp_path(dir, sim.DATA_DIR)) do os.set_working_directory(dir)
 	}
 
 	client: Client
@@ -136,6 +137,7 @@ main :: proc() {
 	client.mod = res.mod_make(res.MODS_DIR, client.config.graphics.mods)
 	client.last_map = strings.clone(menu.FIRST_MAP)
 	client.start_page = menu.page_from_args(os.args[1:])
+	match.tap_arg(os.args[1:])
 	for a in os.args[1:] do if a == "-widgettest" do widget_test = true
 	if !online.line_init(&client.line) do log.error("ENet wouldn't start: there is no playing online")
 	online.line_init_extra(&client.waiting_line)

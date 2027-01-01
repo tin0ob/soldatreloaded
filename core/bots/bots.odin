@@ -24,6 +24,9 @@ package bots
 // it does with a player's. What a bot says goes to a callback (the server relays it as
 // chat).
 //
+// With Settings.neural they think instead with a network that learned to play by playing
+// (neural.odin).
+//
 // By file: profile.odin reads the bots' files; control.odin is one tick of a bot's
 // thinking (ControlBot), which fights through decision.odin (SimpleDecision), walks
 // through waypoints.odin, and is drawn off the path by things.odin; aim.odin leads its
@@ -43,6 +46,7 @@ Settings :: struct {
 	difficulty:  i32,
 	chat:        bool, // bots_chat: whether they talk
 	aimbot:      bool, // aimbot_bots: their shots led as the game flies them (aim.odin), not the original's guess
+	neural:      bool, // they think with the network they learned with (neural.odin), where it plays
 	miss_chance: i32,  // aimbot_miss_chance: with it, the percent of shots a bot of typical accuracy throws wide
 }
 
@@ -54,6 +58,7 @@ Bots :: struct {
 	settings: Settings,
 	say:      Say,
 	say_user: rawptr,
+	neural:   ^Neural, // nil without
 }
 
 // The original's TBotData, per soldier.
@@ -81,9 +86,11 @@ Brain :: struct {
 	plan:                     Shot_Plan, // the next shot, where it is meant to go (aim.odin)
 }
 
-bots_init :: proc(b: ^Bots, settings: Settings, say: Say, say_user: rawptr) {
+// `data_dir` for the network, with settings.neural.
+bots_init :: proc(b: ^Bots, settings: Settings, say: Say, say_user: rawptr, data_dir := "") {
 	b^ = {settings = settings, say = say, say_user = say_user}
 	if b.settings.difficulty <= 0 do b.settings.difficulty = DIFFICULTY_NORMAL
+	if settings.neural do neural_load(b, data_dir)
 }
 
 // The soldier in `slot` is a bot with this profile from now; `seed` its own randomness.
@@ -117,6 +124,7 @@ bots_count :: proc(b: ^Bots) -> (n: int) {
 
 // A new round, a new map: the paths are forgotten.
 bots_new_round :: proc(b: ^Bots) {
+	if b.neural != nil do neural_new_round(b.neural)
 	for &br in b.brains {
 		if !br.active do continue
 		br.current_waypoint, br.next_waypoint, br.old_waypoint, br.last_waypoint = 0, 0, 0, 0
@@ -131,9 +139,14 @@ bots_new_round :: proc(b: ^Bots) {
 // the players' by slot (a friend is known by name), nil or "" for none. The bots read
 // the world and write only a thing's interest, as the original's do.
 bots_commands :: proc(b: ^Bots, g: ^game.Game, names: ^[game.MAX_PLAYERS]string, commands: ^[game.MAX_PLAYERS]game.Command) {
+	by_net := neural_plays(b, g)
 	for &br, i in b.brains {
 		s := &g.world.soldiers[i]
 		if !br.active || !s.active do continue
+		if by_net && s.team != .Spectator {
+			commands[i] = neural_command(b, &br, g, game.Soldier_Id(i))
+			continue
+		}
 		if i32(s.vitals.life) != br.life_seen { // placed anew: as the original's Respawn leaves the brain
 			br.life_seen = i32(s.vitals.life)
 			br.target = 0

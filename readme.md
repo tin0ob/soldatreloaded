@@ -736,11 +736,76 @@ odin test tests/network
 odin test tests/server -define:ODIN_TEST_THREADS=1
 ```
 
-The other suites run the same way: `tests/bots`, `tests/configs`, `tests/lists`, `tests/lobby`, `tests/mods`,
+The other suites run the same way: `tests/netlab` (a real server and clients on a made-up network, a tick at a time),
+`tests/bots`, `tests/configs`, `tests/lists`, `tests/lobby`, `tests/mods`,
 `tests/script`, `tests/poahair`, `tests/glide-roll`, `tests/launcher` and `tests/client`.
 The voice engine's rings and sensitivity gate are tested in `apps/client/sound`. The
 server's and the client's tests use real sockets
 on the loopback, so they run one at a time.
+
+To see the netlab's runs tick by tick, both players' screens, their shots and every
+message between them and the server, keep them and open one:
+
+```bash
+odin test tests/netlab -define:NETLAB_SAVE=true
+odin run apps/netview
+```
+
+Each run kept also leaves a demo of every client's in `build/netlab`, for the game itself to
+play:
+
+```bash
+scripts/build-clipmp4.sh
+odin build apps/client -out:build/client "-extra-linker-flags:-L$PWD/build/clipmp4 -Wl,--allow-multiple-definition"
+cd assets && ../build/client -playdemo:../build/netlab/<test>_Kate.srdm
+```
+
+A `.nettrace` opens only while the world's layout is the one it was made with, and a demo
+while the wire's version is; the test makes both again.
+
+Faults found and not mended yet are short tests in `tests/netlab/known_test.odin`, left out
+unless asked for:
+
+```bash
+odin test tests/netlab -define:NETLAB_KNOWN=true -define:ODIN_TEST_NAMES=netlab_test.r11_early_grenade
+```
+
+What the netcode makes of a ping of 150 is told in pictures, a scene each: a grenade thrown as
+someone runs past, a line that goes out as a player turns, shoots or throws, M79 rounds, and
+two players after one medkit, gun or flag. A picture is the scene's key frames, on both
+players' screens and the server, drawn as the game draws them, with what was measured under it:
+
+```bash
+scripts/netcode-strips.sh --keep     # before a change: build/netlab/strips, kept
+scripts/netcode-strips.sh            # after it: each beside its "before", and what changed
+scripts/netcode-strips.sh race_02_gun   # one scene alone
+scripts/netcode-strips.sh --commit   # into docs/netcode-strips, to commit with the change
+```
+
+The scenes are in `tests/netlab/strips_test.odin`, captions and all. A caption says what the test
+had a player do, or what was seen to happen in that very run, never what the netcode is expected
+to make of it: so they stay true as it changes. The tests pass whatever it does, so long as the
+scenes play out. [docs/netcode-strips.md](docs/netcode-strips.md) is how to write one.
+
+To play on a bad line yourself, against neural bots on theirs:
+
+```bash
+scripts/netplay.sh
+```
+
+It builds the game and opens a window (apps/netplay) to pick the map, the allowed weapons, the
+bots with their teams and weapons, and for you and each bot a ping, jitter, loss, and a drop: so
+many milliseconds with nothing getting through, every so many seconds. START runs the real server
+and opens your game on it, through your line; the lines can be changed while you play. The bots
+are clients as players are, so their ping is real to the server and to them.
+
+When something looks wrong, press F8 in the game (or MARK in the window): the 10 seconds before it
+and the 10 after, or as many as the window is set to, are kept in `build/netlab`, and LOOK AT IT
+opens them in the netview: your screen, the bots' and the server's world tick by tick, and every
+message between them. A file opens only in a netview of the same build.
+
+The setup is kept in
+`assets/netplay.config.mjson`, and `odin test tests/netplay` tests it.
 
 The gather flow has its own real-socket, real-database tests in the server package, and
 the platform has Go tests:
@@ -770,10 +835,15 @@ core/utils       files, geometry, colours, fixed-size strings
 core/resources   everything read from disk: configs, maps, animations, weapons, bots, mods
 core/game        the simulation
 core/network     the wire
+core/nettrace    the netlab's network, its messages in words, and a run kept whole in a file
 core/bots        the bots
+core/neural      the neural bots' senses, choices and network
 apps/server      the hosted game and the dedicated server
 apps/client      the game a player runs
 apps/launcher    what a player starts: updates the install, then starts the game
+apps/botgym      trains the neural bots (docs/neural-bots.md)
+apps/netplay     a game against neural bots on this machine, everyone on a simulated line
+apps/netview     shows a netlab run tick by tick: the players' worlds and the messages between
 apps/resources   on Windows, the game's and the launcher's icon, manifest and version
 assets/          the install: data/ and mods/
 platform/        the website, account API, profiles and lobby (Go)

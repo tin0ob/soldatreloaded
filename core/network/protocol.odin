@@ -1,6 +1,6 @@
 package network
 
-import "../utils"
+@(require) import "../utils" // only a generic proc uses it: a program that never calls that would fail -vet
 
 // Sending and receiving by protocol. The current wire (NMS) is what the rest of this
 // package already does; Mach builds v0.14.0's layouts and wraps current-only messages

@@ -27,6 +27,19 @@ Link :: struct {
 
 Peer :: ^enet.Peer
 
+// What carries the links of this thread in ENet's place: a test's network made up in
+// memory (core/nettrace/fake_net.odin). Nil in the game.
+Stand_In :: struct {
+	listen, connect: proc(s: ^Stand_In, l: ^Link, port: u16) -> bool,
+	close:           proc(s: ^Stand_In, l: ^Link),
+	poll:            proc(s: ^Stand_In, l: ^Link, e: ^Event) -> Event_Kind,
+	send:            proc(peer: Peer, data: []u8, reliable: bool) -> bool,
+	disconnect:      proc(peer: Peer),
+}
+
+@(thread_local)
+stand_in: ^Stand_In
+
 Event_Kind :: enum {
 	None,
 	Connect,
@@ -61,6 +74,7 @@ net_listen :: proc(l: ^Link, ip: string, port: u16, max_peers: int) -> bool {
 }
 
 net_listen_protocol :: proc(l: ^Link, ip: string, port: u16, max_peers: int, protocol: Protocol) -> bool {
+	if stand_in != nil do return stand_in->listen(l, port)
 	address := enet.Address{host = enet.HOST_ANY, port = port}
 	if ip != "" && enet.address_set_host(&address, strings.clone_to_cstring(ip, context.temp_allocator)) != 0 {
 		l^ = {}
@@ -75,6 +89,7 @@ net_connect :: proc(l: ^Link, address: string, port: u16) -> bool {
 }
 
 net_connect_protocol :: proc(l: ^Link, address: string, port: u16, protocol: Protocol) -> bool {
+	if stand_in != nil do return stand_in->connect(l, port)
 	l^ = {host = enet.host_create(nil, 1, CHANNELS, 0, 0), protocol = protocol}
 	if l.host == nil do return false
 	to := enet.Address{port = port}
@@ -93,6 +108,10 @@ net_connect_protocol :: proc(l: ^Link, address: string, port: u16, protocol: Pro
 // Tells the peer(s) goodbye and gives them a moment to hear it, then closes.
 net_close :: proc(l: ^Link) {
 	if l.host == nil do return
+	if stand_in != nil {
+		stand_in->close(l)
+		return
+	}
 	for i in 0 ..< l.host.peerCount {
 		p := &l.host.peers[i]
 		if p.state == .CONNECTED do enet.peer_disconnect(p, 0)
@@ -117,6 +136,7 @@ net_send :: proc(peer: Peer, kind: Msg_Kind, data: []u8) -> bool {
 // A message whose reliability is the caller's (a Mach extension packet's inner kind).
 net_send_reliable :: proc(peer: Peer, data: []u8, reliable: bool) -> bool {
 	if peer == nil || len(data) == 0 || len(data) > MTU do return false
+	if stand_in != nil do return stand_in.send(peer, data, reliable)
 	packet := enet.packet_create(raw_data(data), uint(len(data)), {.RELIABLE} if reliable else {})
 	if packet == nil do return false
 	if enet.peer_send(peer, CHANNEL_RELIABLE if reliable else CHANNEL_UNRELIABLE, packet) != 0 {
@@ -137,6 +157,7 @@ net_send_message :: proc(peer: Peer, kind: Msg_Kind, routine: proc(b: ^Buffer, m
 net_poll :: proc(l: ^Link, e: ^Event, timeout_ms: u32) -> Event_Kind {
 	e^ = {}
 	if l.host == nil do return .None
+	if stand_in != nil do return stand_in->poll(l, e)
 	event: enet.Event
 	if enet.host_service(l.host, &event, timeout_ms) <= 0 do return .None
 	e.peer = event.peer
@@ -195,7 +216,8 @@ peer_jitter :: proc(peer: Peer) -> u16 {
 
 // The peer told goodbye once what is queued for it has gone.
 peer_disconnect_later :: proc(peer: Peer) {
-	enet.peer_disconnect_later(peer, 0)
+	if stand_in != nil do stand_in.disconnect(peer)
+	else do enet.peer_disconnect_later(peer, 0)
 }
 
 // ---------------------------------------------------------------------------------

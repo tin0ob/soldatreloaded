@@ -5,6 +5,7 @@ apps/resources/*.res
 assets/*.exe
 assets/*.config.json
 assets/client.config.mjson
+assets/netplay.config.mjson
 assets/data/downloads/
 assets/demos/
 assets/screenshots

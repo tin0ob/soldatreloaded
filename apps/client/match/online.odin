@@ -153,6 +153,7 @@ online_step :: proc(match: ^Match, config: ^res.Client_Config) -> sim.Command {
 	track_shot(match, scoped)
 	if !playing do online.line_tick(n, game)
 	recording_tick(match, view, commands[match.me])
+	if !playing do tap_tick(match)
 	return mine
 }
 
