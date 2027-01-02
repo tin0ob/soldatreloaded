@@ -94,18 +94,14 @@ match :: proc(t: ^testing.T, seed: u64) {
 	if seed > MATCHES do return
 	lab := lab_open(t, {delay = 1}, seed * 101, fmt.tprintf("seed %d", seed), loc = {procedure = "r10_three_on_three"})
 	defer lab_close(lab)
-	profiles := lab.sv.profiles
 	rng := game.Rng{seed * 7919}
-	slots: [6]game.Soldier_Id
-	for i in 0 ..< 6 {
-		c := lab_join(lab, fmt.tprintf("P%d", i))
-		if !lab_expect(lab, lab_enter(lab, c, 1 if i < 3 else 2), "client %d in", i) do return
-		slots[i] = c.line.slot
-	}
+	if !lab_six(lab) do return
 	lab_run(lab, 60)
+	lab_lines(lab, SIX[:])
+	lab_play_all(lab, &rng)
+	slots: [6]game.Soldier_Id
 	for c, i in lab.clients {
-		lab.net.conns[i].lines = {.Up = SIX[i], .Down = SIX[i]}
-		lab_play(c, &profiles[game.rng_next(&rng) % u64(len(profiles))], game.rng_next(&rng))
+		slots[i] = c.line.slot
 		c.line.stream.eats = {}
 	}
 	lab_note(lab, "the match: pings 33, 150, 200 on Alpha; 85, 165 (2%% lost), 180 on Bravo")

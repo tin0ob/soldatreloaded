@@ -4,22 +4,20 @@ A strip is one short scene on a bad line, told in one picture: its key frames si
 a row each for the shooter's screen, the server and the other player's screen. It shows what the
 netcode makes of the scene today, and is drawn again after a change to show the difference.
 
-The scenes are tests, in `tests/netlab/strips_test.odin`; the recorder is
+The scenes are tests, in `tests/netlab/strips_test.odin`, and those of the maps' polygons, which
+have no bad line, in `tests/netlab/polygons_test.odin`; the recorder is
 `tests/netlab/strip.odin`, and `apps/netview/strip.odin` draws what it wrote.
 
 ```bash
 scripts/netcode-strips.sh --keep     # before a change: drawn, and kept as the "before"
 scripts/netcode-strips.sh            # after it: <scene>_compare.png, and which measures changed
 scripts/netcode-strips.sh race_02_gun   # one scene alone
-scripts/netcode-strips.sh --commit   # and put the pictures in docs/netcode-strips, to commit
 ```
 
-The pictures and `results.txt` are in `build/netlab/strips`, which git leaves out. The ones as of
-the last change to the netcode are committed in [netcode-strips/](netcode-strips/), so a change's
-diff shows what it did to each scene: run with `--commit` along with every change to the netcode
-or a scene. The runs are the same every time and so are the pictures, byte for byte on one
-machine, but for the glow of a flag, which goes by the clock (s15); another graphics card may
-round a pixel otherwise.
+The pictures and `results.txt` go to [netcode-strips/](netcode-strips/), and are committed along with
+every change to the netcode or a scene, so its diff shows what it did to each. The runs themselves
+and the `_compare` pictures are in `build/netlab/strips`, which git leaves out. The runs are the same every time and so are the pictures, byte for byte on one
+machine; another graphics card may round a pixel otherwise.
 
 ## The rules
 
@@ -42,6 +40,11 @@ out. There are four places for words, and each may say one kind of thing:
   gets there first", "who is thrown").
 - Measure how far off someone is drawn only while they live: every screen has a corpse of its own,
   and where it lies decides nothing.
+- The lines on hits, explosions and wounds come by themselves under any scene with some (`strip_counts`).
+  They are the counters of the quality benchmark, one for each known fault (`tests/netlab/hits.odin`, and
+  a table in `docs/netcode-strips/README.md`). After the scene the lab plays on for a while, off the
+  record, for the last words to come. A new `bug_` scene gets a counter too, and checks it against what
+  the scene saw for itself.
 - Work out every number and each good or bad from the run. Give the case where the thing never
   happened its own words, or a time comes out negative.
 
@@ -71,6 +74,9 @@ overlay with `strip_show` only when the scene is about it:
 | `.numbers` | the shots' numbers |
 | `.blasts` | how far an explosion reaches, when that decides something |
 | `.health` | health and hits, when damage is the point |
+| `.speed` | flights tick by tick, a dot each, coloured by speed, when how a thing moves is the point. In place of `.shots`, whose colour says whose it is |
+| `.path` | the way of the row's own player, drawn as `.speed` is, when how they move is the point |
+| `.polygons` | the edges of the map's polygons, when what they do is the point |
 
 ### Few frames, picked by what happens
 
@@ -94,6 +100,8 @@ overlay with `strip_show` only when the scene is about it:
 
 - The test fails only if the scene didn't play out (`lab_expect`: the round went off, someone took
   the medkit). How well it went is for the results, so a known fault doesn't fail the test.
+- So don't assert that a counter is 0. What may be asserted is that it says what the scene saw for
+  itself, as `counted_right` does for a single shot: that holds however the netcode does.
 - Time an act by what the player acting sees, not by a tick. John used to fire the M79 at a fixed
   tick, and with less lag Kate was by then so near that the gun was swung instead.
 - Allow for things happening at once, or in another order: with no lag a capture counts in the
@@ -105,12 +113,14 @@ overlay with `strip_show` only when the scene is about it:
 
 A scene's name starts with what it is of and its number among those, so its picture sorts by them:
 
-- `bug_01_` on: a known fault
+- `bug_01_` on: a known fault, one to a scene. A number isn't used again: `bug_02_` was `bug_01_` with an M79
 - `loss_01_` on: a line that goes out
 - `push_01_` on: what a blast throws or sets off
 - `race_01_` on: two after one thing
 - `hack_01_` on: what a cheat's client says, and how much of it the server believes
 - `other_01_` on: the rest
+- `polygons_01_` on: what the map's polygons and their joints do to what touches them, with one player
+  and no lag. They play on whichever map shows it, as it ships
 
 A new scene goes at the end of the file with the next number of its kind. The netlab's other tests
 that leave a recording for the netview are numbered in the same way, `r01_` on.

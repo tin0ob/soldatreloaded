@@ -42,6 +42,9 @@ Overlay :: enum {
 	numbers, // and their numbers
 	blasts,  // how far an explosion reaches
 	health,  // everyone's, and the hits
+	polygons, // the map's, their edges
+	speed,   // the flights tick by tick, coloured by how fast
+	path,    // the row's own player's way since the beginning, the same
 }
 
 // As the test writes them, in the order they happened.
@@ -64,6 +67,9 @@ LEGEND := [Overlay]string {
 	.numbers = "#: the shot's number",
 	.blasts  = "orange ring: how far an explosion since the frame before reaches",
 	.health  = "number: health    X: a hit since the frame before",
+	.polygons = "thin line: the edges of the map's solid polygons",
+	.speed   = "dotted line: a shot's flight, a dot a tick, coloured by its speed",
+	.path    = "dotted line: that player's way, a dot a tick, coloured by its speed",
 }
 
 Strip_Row :: struct {side: int, title: string}
@@ -296,6 +302,14 @@ strip_draw :: proc(app: ^App, s: ^Strip) -> rl.Image {
 	legend := make([dynamic]string, context.temp_allocator)
 	for overlay in s.shows do append(&legend, LEGEND[overlay])
 	text(app, strings.join(legend[:], "    ", context.temp_allocator), {MARGIN, y + 6 * SCALE}, 14 * SCALE, DIM)
+	if s.shows & {.speed, .path} != {} { // their scale, after the legend
+		BAR :: 120 * SCALE
+		x := MARGIN + text_width(app, strings.join(legend[:], "    ", context.temp_allocator), 14 * SCALE) + 10 * SCALE
+		text(app, "0", {x, y + 6 * SCALE}, 14 * SCALE, DIM)
+		x += 14 * SCALE
+		for i in 0 ..< BAR do rl.DrawRectangleRec({x + f32(i), y + 9 * SCALE, 1, 9 * SCALE}, speed_color(f32(i) / BAR * SPEED_MOST))
+		text(app, fmt.tprintf("%.0f units a tick or more", SPEED_MOST), {x + BAR + 6 * SCALE, y + 6 * SCALE}, 14 * SCALE, DIM)
+	}
 	rl.EndTextureMode()
 
 	image := rl.LoadImageFromTexture(target.texture)
@@ -361,7 +375,14 @@ strip_cell :: proc(app: ^App, s: ^Strip, places: ^Places, side, index, before, c
 		b += (t.ticks[index - 1].sides[side].blend[k] - b) * (1 - alpha)
 	}
 	draw.frame_build(w.frame, w.before, g, alpha, &blend, &w.art)
-	draw.draw_world(&w.art, g, w.frame, sparks, w.camera, pane, &w.graphics, at.slot)
+	// the flags' glow by the run's own time, so that the same run is the same picture
+	draw.draw_world(&w.art, g, w.frame, sparks, w.camera, pane, &w.graphics, at.slot, (f64(index) + f64(alpha)) / game.TICK_RATE)
+
+	if .polygons in s.shows do for &polygon in g.polymap.polygons {
+		if polygon.type == .Doesnt do continue
+		v := polygon.vertices
+		for k in 0 ..< 3 do rl.DrawLineEx(to_pane(w, pane, v[k]), to_pane(w, pane, v[(k + 1) % 3]), SCALE, {255, 255, 255, 120})
+	}
 
 	if .blasts in s.shows do for b in s.blasts {
 		if b.side != side || b.tick - 1 > index || b.tick - 1 <= before do continue
@@ -395,6 +416,19 @@ strip_cell :: proc(app: ^App, s: ^Strip, places: ^Places, side, index, before, c
 		if over do rl.DrawRing(head, 3 * SCALE, 4.5 * SCALE, 0, 360, 24, color)
 		else do rl.DrawCircleV(head, 5 * SCALE, color)
 		if .numbers in s.shows do shaded(app, fmt.tprintf("#%d again" if f.again else "#%d", f.number), head + {-8 * SCALE, 6 * SCALE + f32(f.number % 3) * 14 * SCALE}, 15 * SCALE, BAD if f.again else color)
+	}
+
+	// the same flights, tick by tick, and the player's own way
+	if .speed in s.shows do for &f in w.shots[side] {
+		if f.first > index do break
+		if f.ended && f.last <= before do continue
+		upto := len(f.points) if f.at_once else min(index - f.first + 2, len(f.points))
+		speed_line(w, pane, f.points[:upto])
+	}
+	if .path in s.shows {
+		way := make([dynamic]utils.Vec2, context.temp_allocator)
+		for i in max(s.zero - 1, 0) ..= index do if d := places[side][i][at.slot]; d.there do append(&way, d.pos)
+		speed_line(w, pane, way[:])
 	}
 
 	hits, damage := 0, f32(0)
@@ -432,6 +466,29 @@ strip_cell :: proc(app: ^App, s: ^Strip, places: ^Places, side, index, before, c
 		shaded(app, label, {pane.x + pane.width - text_width(app, label, 16 * SCALE) - 8 * SCALE, pane.y + 5 * SCALE}, 16 * SCALE, rl.WHITE)
 	}
 	rl.EndScissorMode()
+}
+
+// How a flight's speed is shown, in units a tick: blue at rest, by green and yellow to red.
+@(private = "file")
+SPEED_MOST :: f32(6)
+
+// A way, a point a tick, coloured by its speed, and a ring where it has come to. A dark line goes
+// under it all first, to stand out on any map.
+@(private = "file")
+speed_line :: proc(w: ^Worlds, pane: rl.Rectangle, points: []utils.Vec2) {
+	if len(points) == 0 do return
+	for under in ([2]bool{true, false}) do for i in 1 ..< len(points) {
+		a, b := to_pane(w, pane, points[i - 1]), to_pane(w, pane, points[i])
+		color := rl.Color{0, 0, 0, 150} if under else speed_color(utils.length(points[i] - points[i - 1]))
+		rl.DrawLineEx(a, b, (2.4 if under else 1) * SCALE, color)
+		rl.DrawCircleV(b, (2.6 if under else 1.8) * SCALE, color)
+	}
+	rl.DrawRing(to_pane(w, pane, points[len(points) - 1]), 4 * SCALE, 5.5 * SCALE, 0, 360, 24, rl.WHITE)
+}
+
+@(private = "file")
+speed_color :: proc(speed: f32) -> rl.Color {
+	return rl.ColorFromHSV(220 * (1 - clamp(speed / SPEED_MOST, 0, 1)), 0.85, 1)
 }
 
 // The picture at `old` over the new, one strip's before and after.

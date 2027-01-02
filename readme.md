@@ -773,19 +773,61 @@ odin test tests/netlab -define:NETLAB_KNOWN=true -define:ODIN_TEST_NAMES=netlab_
 What the netcode makes of a ping of 150 is told in pictures, a scene each: a grenade thrown as
 someone runs past, a line that goes out as a player turns, shoots or throws, M79 rounds, and
 two players after one medkit, gun or flag. A picture is the scene's key frames, on both
-players' screens and the server, drawn as the game draws them, with what was measured under it:
+players' screens and the server, drawn as the game draws them, with what was measured under it. They go to
+[docs/netcode-strips](docs/netcode-strips), to commit with the change:
 
 ```bash
-scripts/netcode-strips.sh --keep     # before a change: build/netlab/strips, kept
+scripts/netcode-strips.sh --keep     # before a change: drawn, and kept
 scripts/netcode-strips.sh            # after it: each beside its "before", and what changed
 scripts/netcode-strips.sh race_02_gun   # one scene alone
-scripts/netcode-strips.sh --commit   # into docs/netcode-strips, to commit with the change
 ```
 
 The scenes are in `tests/netlab/strips_test.odin`, captions and all. A caption says what the test
 had a player do, or what was seen to happen in that very run, never what the netcode is expected
 to make of it: so they stay true as it changes. The tests pass whatever it does, so long as the
 scenes play out. [docs/netcode-strips.md](docs/netcode-strips.md) is how to write one.
+
+Four benchmarks of the netcode are in `tests/benchmark`, off unless asked for:
+[its readme](tests/benchmark/README.md) says how to use them and read what they say. Each plays
+the same match every time. The bytes sent in play are weighed by:
+
+```bash
+odin test tests/benchmark -define:NETLAB_PAYLOAD=true
+```
+
+What a tick costs the server and a client is counted in instructions, by valgrind's callgrind, over
+15 seconds of three on three in the netlab (`tests/benchmark/cpu_cost_test.odin`). No other test or build
+needs valgrind, and the ordinary run of the tests leaves this one out:
+
+```bash
+scripts/netlab-callgrind.py --keep   # before a change
+scripts/netlab-callgrind.py          # after it: what changed, by side and by function
+```
+
+The match is the same every time. A change to how the game plays makes it another one, which the
+script says: the counts are then of other work too. The script fails when a tick's cost isn't
+`EXPECTED_CPU_COST`, in the test, to the instruction, and says what to put there if the change is
+meant.
+
+How long the same ticks take on the machine at hand, in microseconds (Linux, no valgrind):
+
+```bash
+scripts/netlab-time.py --keep   # before a change
+scripts/netlab-time.py          # after it: both, taking turns, and whether it is quicker or slower
+```
+
+Each side is built five times over: Odin lays the same code out otherwise in every build, which
+alone is worth a few percent.
+
+Those are what the netcode costs. What it makes of a line for those who play on it, whether their
+hits count, the others are where they are shown, how late it all is and how soon it mends, is told
+for five lines: a clean one, a ping of 150, jitter, loss, and a line that goes out, each played
+with everyone on the Steyr, the M79, the Barrett and the SPAS-12 in turn:
+
+```bash
+scripts/netlab-quality.py --keep   # before a change
+scripts/netlab-quality.py          # after it: what got better or worse, beyond the luck of the matches
+```
 
 To play on a bad line yourself, against neural bots on theirs:
 

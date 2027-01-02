@@ -39,10 +39,14 @@ Lab_Client :: struct {
 	buttons: game.Buttons, // held until changed
 	aim:     utils.Vec2,
 	loadout: game.Loadout,
+	interp:  int, // the player's cl_interp: frames kept in hand
 	claims:  Maybe(utils.Vec2), // a cheat's: where it tells the server it stands, wherever it does
 	rulings: [dynamic]game.Ruling, // the server's, as they came out here
+	corrections: sa.Small_Array(64, Correction), // what the server's word moved on this screen in the last tick (corrections.odin)
+	watched: bool, // for those to be kept: hits_tick asks for it, and the cost benchmarks don't pay for it
 	demo:    demo.Recorder, // the round as this client's own game would have recorded it (demos.odin)
 	brain:   ^bots.Bots, // a bot's that plays it from what it shows, instead of buttons and aim (lab_play)
+	aside:   proc "c" (), // called before and after the brain's part of a tick, which is no part of a client's cost; and no demo is kept (tests/benchmark/cpu_cost_test.odin)
 }
 
 Lab :: struct {
@@ -58,8 +62,9 @@ Lab :: struct {
 	name:    string,               // its files' name
 }
 
-// `note` tells a test's runs on the same line apart, in what is kept of them.
-lab_open :: proc(t: ^testing.T, line: nettrace.Fake_Line = {}, seed := SEED, note := "", map_name := "ctf_Ash", loc := #caller_location) -> ^Lab {
+// `note` tells a test's runs on the same line apart, in what is kept of them. With `gather` it is a
+// gather server, its accounts in a database in memory, and it picks its maps itself.
+lab_open :: proc(t: ^testing.T, line: nettrace.Fake_Line = {}, seed := SEED, note := "", map_name := "ctf_Ash", gather := false, loc := #caller_location) -> ^Lab {
 	lab := new(Lab)
 	lab_name(lab, loc.procedure, line, note)
 	utils.short_string_set(&lab.trace.map_name, map_name)
@@ -71,15 +76,20 @@ lab_open :: proc(t: ^testing.T, line: nettrace.Fake_Line = {}, seed := SEED, not
 	lab.config.server.hostname = "Netlab"
 	lab.config.bots.alpha, lab.config.bots.bravo = 0, 0
 	lab.sv = new(server.Server)
-	ok := server.server_init(lab.sv, {config = &lab.config, data_dir = game.DATA_DIR, first_map = map_name, weapons = res.GATHER_WEAPONS})
+	ok := server.server_init(lab.sv, {config = &lab.config, data_dir = game.DATA_DIR, first_map = map_name, weapons = res.GATHER_WEAPONS, gather = gather, gather_db = ":memory:"})
 	assert(ok, "the lab's server starts")
 	lab.sv.rng = {seed} // not the clock's, and its first round again of it
-	assert(game.game_start_round(lab.sv.game, map_name, seed = game.rng_next(&lab.sv.rng)))
+	if gather {
+		lab.sv.gather.rng = {seed + 1}
+		lab.sv.profiles = res.bot_profiles_load(game.DATA_DIR) // for lab_play: such a server has no bots of its own
+		assert(server.round_start(lab.sv, utils.short_string_text(&lab.sv.gather.dm_maps[0]))) // the waiting room, and not on a map of the clock's
+		game.round_pause(&lab.sv.game.round, true) // as it is until two play there
+	} else do assert(game.game_start_round(lab.sv.game, map_name, seed = game.rng_next(&lab.sv.rng)))
 	return lab
 }
 
 lab_close :: proc(lab: ^Lab) {
-	if NETLAB_SAVE do lab_save(lab)
+	if NETLAB_SAVE && len(lab.frames) > 0 do lab_save(lab) // none of a gather's are kept: a trace has one map
 	net.stand_in = &lab.net
 	defer net.stand_in = nil
 	nettrace.destroy(&lab.trace)
@@ -110,16 +120,15 @@ JOHN :: game.Look{skin = {0xE6, 0xB4, 0x78, 255}, hair = {0x4A, 0x30, 0x20, 255}
 KATE :: game.Look{gostek = .Female, skin = {0xF0, 0xC8, 0xA0, 255}, hair = {0xF2, 0xC8, 0x4B, 255}, hair_style = .Mullet}
 
 // A client connecting from now.
-lab_join :: proc(lab: ^Lab, name: string) -> ^Lab_Client {
+lab_join :: proc(lab: ^Lab, name: string, token := "") -> ^Lab_Client {
 	c := new(Lab_Client)
-	c.id = len(lab.net.conns)
 	c.loadout = {primary = .AK74, secondary = .Knife}
 	online.line_init_extra(&c.line)
-	net.stand_in = &lab.net
 	hello := net.Msg_Hello{primary = .AK74, secondary = .Knife}
 	utils.short_string_set(&hello.name, name)
+	utils.short_string_set(&hello.token, token)
 	hello.look = KATE if name == "Kate" else JOHN
-	online.line_connect(&c.line, fmt.tprintf("lab:%d", server.server_port(lab.sv)), hello)
+	lab_connect(lab, c, hello)
 	append(&lab.clients, c)
 	if side := len(lab.clients); side < nettrace.SIDES {
 		lab.trace.sides[side].conn = c.id
@@ -129,13 +138,26 @@ lab_join :: proc(lab: ^Lab, name: string) -> ^Lab_Client {
 	return c
 }
 
+// On a new connection from now; its old one closed, if it had one.
+lab_connect :: proc(lab: ^Lab, c: ^Lab_Client, hello: net.Msg_Hello) {
+	net.stand_in = &lab.net
+	online.line_disconnect(&c.line)
+	c.id, c.made = len(lab.net.conns), false
+	online.line_connect(&c.line, fmt.tprintf("lab:%d", server.server_port(lab.sv)), hello)
+}
+
 lab_tick :: proc(lab: ^Lab) {
+	lab_step(lab)
+	lab_see(lab)
+	free_all(context.temp_allocator)
+}
+
+// A tick that isn't kept.
+lab_step :: proc(lab: ^Lab) {
 	net.stand_in = &lab.net // of the labs this thread has open, this one's
 	nettrace.fake_net_step(&lab.net)
 	server.server_pump(lab.sv, server.TICK_SECONDS)
 	for c in lab.clients do client_tick(c)
-	lab_see(lab)
-	free_all(context.temp_allocator)
 }
 
 lab_run :: proc(lab: ^Lab, ticks: int) {
@@ -161,17 +183,44 @@ lab_enter :: proc(lab: ^Lab, c: ^Lab_Client, team: int) -> bool {
 
 // The client played from now by one of the game's own bots, on what the client shows: as
 // late as a player on its line would see it.
-lab_play :: proc(c: ^Lab_Client, profile: ^res.Bot_Profile, seed: u64) {
-	c.brain = new(bots.Bots)
-	bots.bots_init(c.brain, {difficulty = bots.DIFFICULTY_NORMAL, neural = NETLAB_NEURAL}, nil, nil, game.DATA_DIR)
+lab_play :: proc(c: ^Lab_Client, profile: ^res.Bot_Profile, seed: u64, difficulty: i32 = bots.DIFFICULTY_NORMAL, neural := NETLAB_NEURAL) {
+	if c.brain != nil do bots.bots_destroy(c.brain)
+	else do c.brain = new(bots.Bots)
+	bots.bots_init(c.brain, {difficulty = difficulty, neural = neural}, nil, nil, game.DATA_DIR)
 	bots.bots_attach(c.brain, c.line.slot, profile, seed)
 }
 
+// Six in, three on three: the first three on Alpha, the others on Bravo, with `loadouts` from
+// their first life and each on its own of `lines` once it is in, if given. False, and the test
+// failed, if one isn't in in time.
+lab_six :: proc(lab: ^Lab, loadouts: []game.Loadout = nil, lines: []nettrace.Fake_Line = nil, loc := #caller_location) -> bool {
+	for i in 0 ..< 6 {
+		c := lab_join(lab, fmt.tprintf("P%d", i))
+		if loadouts != nil do c.loadout = loadouts[i]
+		lab_expect(lab, lab_enter(lab, c, 1 if i < 3 else 2), "client %d in", i, loc = loc) or_return
+		if lines != nil do lab.net.conns[c.id].lines = {.Up = lines[i], .Down = lines[i]}
+	}
+	return true
+}
+
+// Each client's own line, both ways, from now.
+lab_lines :: proc(lab: ^Lab, lines: []nettrace.Fake_Line) {
+	for c, i in lab.clients do lab.net.conns[c.id].lines = {.Up = lines[i], .Down = lines[i]}
+}
+
+// Every client played by a bot (lab_play), each of a profile that `rng` picks.
+lab_play_all :: proc(lab: ^Lab, rng: ^game.Rng) {
+	profiles := lab.sv.profiles
+	for c in lab.clients {
+		profile := &profiles[game.rng_next(rng) % u64(len(profiles))]
+		lab_play(c, profile, game.rng_next(rng))
+	}
+}
+
 // The client's part of a tick, as the game's match has it (match.online_step).
-@(private = "file")
 client_tick :: proc(c: ^Lab_Client) {
 	n := &c.line
-	n.tap, n.tap_user = demo_tap, c
+	if c.aside == nil do n.tap, n.tap_user = demo_tap, c
 	online.line_poll(n, c.world if c.made else nil)
 	if online.line_take_map(n) {
 		if c.world == nil {
@@ -180,24 +229,33 @@ client_tick :: proc(c: ^Lab_Client) {
 		}
 		c.made = world_make(n, c.world)
 		assert(c.made, "the client makes the map's world")
+		if c.brain != nil do bots.bots_new_round(c.brain)
 	}
 	if c.made && online.line_live(n) {
 		c.world.world.soldiers[n.slot].player.look = n.hello.look // as the game's client has its own
 		client_me(c).loadout = c.loadout
-		demo_follow(c)
-		online.line_begin_tick(n, c.world, 0)
+		if c.aside == nil do demo_follow(c)
+		before := new_clone(c.world.world, context.temp_allocator) if c.watched else nil
+		online.line_begin_tick(n, c.world, c.interp)
+		if c.watched do corrections_see(c, before)
 		view := c.world.world.tick
 		commands := commands_of_others(n, c.world)
 		if c.brain != nil {
+			if c.aside != nil do c.aside()
 			names: [game.MAX_PLAYERS]string
 			own := new([game.MAX_PLAYERS]game.Command, context.temp_allocator)
 			bots.bots_commands(c.brain, c.world, &names, own)
 			c.buttons, c.aim = own[n.slot].buttons, own[n.slot].aim
+			if c.aside != nil do c.aside()
 		}
 		c.sequence += 1
 		commands[n.slot] = {sequence = c.sequence, buttons = c.buttons, aim = c.aim}
 		game.game_tick(c.world, &commands)
-		if c.brain != nil do bots.bots_hear(c.brain, c.world)
+		if c.brain != nil {
+			if c.aside != nil do c.aside()
+			bots.bots_hear(c.brain, c.world)
+			if c.aside != nil do c.aside()
+		}
 		for ruling in sa.slice(&c.world.output.rulings) do append(&c.rulings, ruling)
 		if at, lies := c.claims.?; lies {
 			me := client_me(c)
@@ -207,7 +265,7 @@ client_tick :: proc(c: ^Lab_Client) {
 			me.body.pos = really
 		} else do online.line_tick(n, c.world)
 		online.line_smooth(n, 1.0 / game.TICK_RATE, f32(res.DEFAULT_CLIENT_CONFIG.network.smooth) / 1000) // the frame drawn after it
-		demo_tick(c, view, commands[n.slot])
+		if c.aside == nil do demo_tick(c, view, commands[n.slot])
 	}
 	online.line_flush(n)
 }

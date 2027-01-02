@@ -121,10 +121,11 @@ art_map_destroy :: proc(art: ^Art) {
 // leaves them out), the back scenery, the bullets behind the soldiers, the soldiers, the
 // things' sprites in front of them, the sparks, the middle scenery, the flags' cloth and
 // the kits over that, then the map's polygons and the front scenery over everything.
-// `me` is the player's own soldier, left as it is drawn.
-draw_world :: proc(art: ^Art, game: ^sim.Game, frame: ^Frame, sparks: ^Sparks, camera: Camera, area: rl.Rectangle, graphics: ^res.Graphics_Settings, me: sim.Soldier_Id) {
+// `me` is the player's own soldier, left as it is drawn. What pulses goes by `clock`, in seconds,
+// or the real one without it.
+draw_world :: proc(art: ^Art, game: ^sim.Game, frame: ^Frame, sparks: ^Sparks, camera: Camera, area: rl.Rectangle, graphics: ^res.Graphics_Settings, me: sim.Soldier_Id, clock: Maybe(f64) = nil) {
 	polymap := &game.polymap
-	seconds := rl.GetTime() // what pulses goes by it
+	seconds := clock.? or_else rl.GetTime()
 	sky := sky_of(polymap, graphics)
 	look := map_look_of(graphics)
 	draw_sky_behind(sky, camera)

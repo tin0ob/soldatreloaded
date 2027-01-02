@@ -140,6 +140,10 @@ screen could not know: a key the target changed, or a frame lost, inside the las
 trip. The shooter plays its own flash, sound and blood at once, and the health on the
 server's damage event.
 
+The tick is the shooter's word alone: the server holds it to the history's second
+(CATCH_UP_MAX), and to nothing it knows of the shooter's line. So a changed client can date
+a shot back, and hit someone where they no longer are (`hack_04_shot_from_the_past`).
+
 ## Things
 
 Flags, kits and dropped guns run the same physics everywhere. A thing's state in the
@@ -230,6 +234,12 @@ side (a lone one's beside the server's, on the right), and the server's between 
 as each had it, the messages on their way between them and what each held. A trace opens only in the build that made it. The netlab leaves out ENet's throttle and timeouts, which the tests
 on real sockets still meet. NMS's wire alone.
 
+It plays a whole gather too (`tests/netlab/gather_test.odin`): six signed-in clients queue, accept and vote
+for three maps, bots play those out, and the database and every client's stats screen are held against what
+happened. Once on a clean line, and once on a bad one, with a voter cut off, another as the map changes, and
+a third who disconnects and comes back. The maps last for 30 seconds at most. Two minutes of game take
+about 8 seconds, and 1.5 with `-o:speed`.
+
 **The netplay** (apps/netplay, `scripts/netplay.sh`) is for trying it by hand: the real server, my
 game, and neural bots as clients, each over a UDP relay of its own (relay.odin) that adds a ping,
 jitter, loss and drops. ENet meets them as on a real line, its throttle and timeouts too, which
@@ -291,7 +301,44 @@ with the bullet itself the same in both. In the netlab, over four guns at 4 tick
 hits were eaten with no jitter, 0.46% with 1 tick, 0.54% with 3, 0.78% with 6, and 0.61% with 3 on the
 target's line alone. The strip `bug_04_hit_not_counted` is one such shot. An M79 round
 does the same (`bug_05_explosion_elsewhere`): it goes off on the target on the shooter's screen, and
-flies on to go off elsewhere on the server.
+flies on to go off elsewhere on the server. The two go wrong in different places of `bullet_collision.odin`:
+the bullet came to the server after that tick and is checked against the soldiers' history, the round
+is still flying there and is checked against the soldiers as they are. A fix of one leaves the other.
+Holding the shot against the soldiers of a tick earlier mends these scenes and is no fix: over 96 matches
+of the quality benchmark (far, jitter and loss) the hits lost looking back went from 0.43% to 1.42% with it
+there, and those lost in flight from 0.46% to 1.09% with it here. It is right only for the tick in which
+late packets come.
+
+It happens the other way round too: the server has the hit in that tick, and the shooter's screen a tick
+later or never. If the bullet flew for longer than a round trip, the server's word of the hit is then there
+before it: the target loses health with the bullet still on its way (`bug_06_told_before_the_hit`). It is
+rare, and mostly by a single tick. An M79 round never does it, as the server's word of where it ended sets
+it off on the shooter's screen in the same tick.
+
+If by the next tick the bullet is past the target on the shooter's screen, it never lands there at all: the
+shooter sees a miss, and then the target loses health (`bug_07_hit_never_seen`). The quality benchmark
+counts these as "unseen", and the ones told of too soon as "early". It has a counter for each of the strips'
+known faults (`tests/netlab/hits.odin`).
+
+A hit is often taken off twice for a tick, so that someone with 69 health left shows -12
+(`bug_08_damage_twice`). The Damage of a tick comes in the packet whose word of the soldier has it in
+already. With a frame in hand the Damage is played first, and the word a tick later says the same. With
+none both are played in one tick, the word first, and the Damage is taken off that; the next word puts it
+right. On a line with no jitter there is never a frame in hand, and every hit does it; `cl_interp 1`
+keeps one.
+
+A gun let go of is there twice for a tick or two in much the same way (`bug_10_gun_twice`): the snapshot has it already, and
+the word of it lays down another beside it, until a snapshot says there is none in that slot. In the
+quality benchmark 95% of the guns do it on a ping of 33 ms, 16% on 150, and 2% with jitter: as often as
+the hits that are taken off twice.
+
+Of the explosions of others' shots, 1.4% are elsewhere on a player's screen than on the server, or not on
+the server at all (the quality benchmark's five lines, with the M79). Two thirds of them go off on someone
+as the screen hears of the shot and runs it up to now (`bug_01_invisible_grenade`). A quarter go off on the
+player whose screen it is: one's own soldier is ahead there of where the server has it, by 17 units in the
+middle case, and meets a round that passes it on the server (`bug_09_struck_on_own_screen`). Either way the round flies on unseen, and goes
+off somewhere else. With clients leaving it to the server's word whom another's round strikes, both are
+gone, and 0.5% are left.
 
 One's own blast is judged against where one is when the server hears of the shot, not where one was as
 it went off: a shot is run forward, but its owner isn't put back. So a boost whose shot comes late does

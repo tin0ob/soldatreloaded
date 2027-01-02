@@ -1,76 +1,132 @@
 bug_01_invisible_grenade
   good	John's screen: the grenade explodes 0 units from where it does on the server, 83 ms later
-  bad	Kate's screen: the grenade explodes 158 units from where it does on the server, 600 ms earlier
-  plain	The server's explosion does 167 damage to Kate, and kills
-bug_02_early_m79
-  good	John's screen: the round explodes 0 units from where it does on the server, 66 ms later
-  bad	Kate's screen: the round explodes 327 units from where it does on the server, 583 ms earlier
+  bad	Kate's screen: the grenade explodes 169 units from where it does on the server, 2766 ms earlier
+  good	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 0
+  good	Shots that explode twice on the server: 0 of 1
+  bad	Explosions of someone else's shot that aren't where the server's are: 1 of 1 (1 on someone as the screen heard of the shot, 0 on oneself later)
+  plain	Moved by the server's word on John's screen: the other's soldier 18 (62 units)
+  good	Wounds taken off twice on a screen: 0 of 2
+  plain	The server's explosion does 52 damage to Kate
 bug_03_double_blast
   bad	The server: 2 explosions of the one round
   bad	John's screen: 2 explosions of the one round
   good	Kate's screen: 1 explosion of the one round
-  plain	Damage by the blast on the server: 89 and 108
+  plain	Damage by the blast on the server: 90 and 138
+  plain	John's hits on the living: 3 on John's screen, 2 on the server. Uncounted 0 (and 1 as the target died meanwhile), unseen 0, early 0
+  bad	Shots that explode twice on the server: 1 of 1
+  good	Explosions of someone else's shot that aren't where the server's are: 0 of 1
+  bad	Guns let go of that are on a screen twice: 1 of 2
 bug_04_hit_not_counted
   bad	0 of John's 1 hits count, for 0 damage
-  bad	In the tick of the hit, John's screen has Kate 12 units from where the server had Kate in that tick
+  plain	In the tick of the hit, John's screen has Kate 19 units from where the server had Kate in that tick
+  bad	John's hits on the living: 1 on John's screen, 0 on the server. Uncounted 1 (as the server looked back), unseen 0, early 0
+  plain	Moved by the server's word on John's screen: the other's soldier 11 (43 units)
 bug_05_explosion_elsewhere
-  bad	John's screen: the round explodes 67 units from where it does on the server, 66 ms earlier
-  good	Kate's screen: the round explodes 0 units from where it does on the server, 66 ms later
-  bad	It does 14542 damage to Kate on John's screen, and 0 on the server
+  bad	John's screen: the round explodes 155 units from where it does on the server, 300 ms earlier
+  good	Kate's screen: the round explodes 0 units from where it does on the server, 83 ms later
+  bad	It does 14554 damage to Kate on John's screen, and 0 on the server
+  bad	John's hits on the living: 2 on John's screen, 0 on the server. Uncounted 2 (as it flew on the server), unseen 0, early 0
+  good	Shots that explode twice on the server: 0 of 1
+  good	Explosions of someone else's shot that aren't where the server's are: 0 of 1
+  plain	Moved by the server's word on John's screen: the other's soldier 17 (69 units)
 loss_01_turn_while_out
   bad	Kate's screen has John up to 54 units from where John is
   bad	John jumps up to 11 units in one frame on Kate's screen; a run is 3
+  plain	Moved by the server's word on Kate's screen: the other's soldier 15 (72 units)
 loss_02_shoot_while_out
   good	4 of John's 4 hits count
   bad	Kate's screen takes up to 92 health off Kate in one frame
   good	Kate's health shows as low as 58 on the way; the server never has it under 58
+  good	John's hits on the living: 4 on John's screen, 4 on the server. Uncounted 0, unseen 0, early 0
+  bad	Wounds taken off twice on a screen: 1 of 2
 loss_03_grenade_while_out
   bad	Kate never sees the grenade
   good	John's screen: the grenade explodes 0 units from where it does on the server, 83 ms later
   good	Kate's screen: the grenade explodes 0 units from where it does on the server, 66 ms later
+  good	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 0
+  good	Shots that explode twice on the server: 0 of 1
+  good	Explosions of someone else's shot that aren't where the server's are: 0 of 1
+  plain	Moved by the server's word on John's screen: shots in flight 1 (34 units)
+  bad	Guns let go of that are on a screen twice: 1 of 2
 push_01_m79_sets_off_grenade
   good	John's screen: the grenade explodes 13 units from where it does on the server, 16 ms later
   good	Kate's screen: the grenade explodes 4 units from where it does on the server, 83 ms later
+  good	Kate's hits on the living: 1 on Kate's screen, 1 on the server. Uncounted 0, unseen 0, early 0
+  good	Shots that explode twice on the server: 0 of 2
+  good	Explosions of someone else's shot that aren't where the server's are: 0 of 2
+  plain	Moved by the server's word on Kate's screen: the other's soldier 2 (15 units)
+  bad	Wounds taken off twice on a screen: 2 of 2
 push_02_m79
   plain	Kate is thrown, on Kate's own screen, 50 ms after John sees the explosion
   good	John's screen pulls Kate back by 3 units on the way
   good	John's screen has Kate up to 25 units from where Kate is
+  good	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 0
+  good	Shots that explode twice on the server: 0 of 1
+  good	Explosions of someone else's shot that aren't where the server's are: 0 of 1
+  plain	Moved by the server's word on John's screen: the other's soldier 5 (17 units)
+  plain	Moved by the server's word on Kate's screen: the other's soldier 5 (18 units)
+  bad	Wounds taken off twice on a screen: 2 of 4
 race_01_medkit
   plain	John was on it 33 ms before Kate, each on their own screen
   bad	The server rules for Kate
   bad	John stands on it for 116 ms before John's screen gives it to anyone
   good	Kate stands on it for 16 ms before Kate's screen gives it to anyone
+  plain	Moved by the server's word on Kate's screen: the other's soldier 6 (12 units)
 race_02_gun
   plain	John was on it 33 ms before Kate, each on their own screen
   bad	The server rules for Kate
   bad	John stands on it for 116 ms before John's screen gives it to anyone
   good	Kate stands on it for 16 ms before Kate's screen gives it to anyone
+  plain	Moved by the server's word on John's screen: the other's soldier 1 (3 units)
+  plain	Moved by the server's word on Kate's screen: the other's soldier 6 (16 units)
 race_03_flag
   plain	John was on it 33 ms before Kate, each on their own screen
   bad	The server rules for Kate
   bad	John stands on it for 133 ms before John's screen gives it to anyone
   good	Kate stands on it for 16 ms before Kate's screen gives it to anyone
+  plain	Moved by the server's word on John's screen: the other's soldier 1 (5 units)
+  plain	Moved by the server's word on Kate's screen: the other's soldier 5 (12 units)
 other_01_flag_throw
   bad	The flag leaves John's hand 166 ms after the key, on John's own screen
   bad	On the server it moves 34 units in the frame it leaves the hand
   bad	On John's screen it moves 20 units in the frame it leaves the hand
   bad	On Kate's screen it moves 34 units in the frame it leaves the hand
+  plain	Moved by the server's word on John's screen: flags 2 (22 units)
+  plain	Moved by the server's word on Kate's screen: the other's soldier 9 (24 units)
 race_04_capture
   plain	John was near enough to capture 16 ms before Kate was on the flag, each on their own screen
   bad	John was near enough to capture on John's screen, and it doesn't count
   bad	John's screen has John near enough for 133 ms, with no capture
+  plain	Moved by the server's word on Kate's screen: the other's soldier 11 (29 units)
 push_03_barrel_boost_m79
+  good	Shots that explode twice on the server: 0 of 1
+  good	Explosions of someone else's shot that aren't where the server's are: 0 of 1
+  plain	Moved by the server's word on Kate's screen: the other's soldier 26 (116 units)
+  good	Wounds taken off twice on a screen: 0 of 2
 push_04_barrel_boost_grenade
+  good	Shots that explode twice on the server: 0 of 1
+  good	Explosions of someone else's shot that aren't where the server's are: 0 of 1
+  plain	Moved by the server's word on Kate's screen: the other's soldier 13 (41 units)
+  bad	Wounds taken off twice on a screen: 1 of 2
 push_05_barrel_boost_late_packets
   bad	The blast does 81 damage to John on John's own screen, and 0 on the server
+  good	Shots that explode twice on the server: 0 of 1
+  good	Explosions of someone else's shot that aren't where the server's are: 0 of 1
+  plain	Moved by the server's word on Kate's screen: the other's soldier 24 (134 units)
 other_02_chainsaw_runner
   plain	16 hits on John's screen, 22 on the server
   good	Kate is first wounded on Kate's screen 18 units from John, 150 ms after the first hit on John's
   good	Kate dies on Kate's screen 18 units from John
+  plain	John's hits on the living: 5 on John's screen, 1 on the server. Uncounted 0 (and 4 as the target died meanwhile), unseen 0, early 0
+  plain	Moved by the server's word on John's screen: the other's soldier 5 (13 units)
+  bad	Guns let go of that are on a screen twice: 1 of 2
 loss_04_chainsaw_while_out
   bad	9 hits on John's screen, 4 on the server
   bad	Kate is first wounded on Kate's screen 76 units from John, 650 ms after the first hit on John's
   bad	Kate dies on Kate's screen 76 units from John
+  plain	John's hits on the living: 9 on John's screen, 1 on the server. Uncounted 0 (and 8 as the target died meanwhile), unseen 0, early 0
+  plain	Moved by the server's word on John's screen: the other's soldier 2 (4 units)
+  bad	Guns let go of that are on a screen twice: 1 of 2
 other_03_pause_key_held
   bad	John stops 100 ms after the server pauses, and is put back 19 units
   plain	John gets going 100 ms after the server goes on, on John's own screen, and 0 ms on the server
@@ -79,6 +135,8 @@ other_03_pause_key_held
   good	As they get going, the server moves John back 0 times and Kate 0
   bad	666 ms after the server goes on, John is 83 units from where the server held John, and Kate 98, each on their own screen
   bad	And on the server John is 75 units from there, and Kate 98
+  plain	Moved by the server's word on John's screen: their own soldier 1 (19 units), the other's soldier 4 (11 units)
+  plain	Moved by the server's word on Kate's screen: their own soldier 1 (2 units), the other's soldier 29 (71 units)
 other_04_pause_key_pressed_again
   bad	John stops 100 ms after the server pauses, and is put back 19 units
   plain	John gets going 100 ms after the server goes on, on John's own screen, and 0 ms on the server
@@ -87,26 +145,109 @@ other_04_pause_key_pressed_again
   good	As they get going, the server moves John back 0 times and Kate 0
   bad	666 ms after the server goes on, John is 39 units from where the server held John, and Kate 98, each on their own screen
   bad	And on the server John is 34 units from there, and Kate 98
+  plain	Moved by the server's word on John's screen: their own soldier 1 (19 units), the other's soldier 4 (11 units)
+  plain	Moved by the server's word on Kate's screen: their own soldier 1 (2 units), the other's soldier 26 (55 units)
 other_05_enemy_fire
 other_06_flag_returned
   good	Once home, the flag is drawn up to 14 units from its base
+  plain	Moved by the server's word on Kate's screen: the other's soldier 11 (29 units)
 other_07_killed_on_the_run
   bad	Kate's body moves 19 units on Kate's screen in the frame of the death; a run is 3
   plain	Kate is dead on Kate's screen 83 ms after the server
+  good	John's hits on the living: 2 on John's screen, 2 on the server. Uncounted 0, unseen 0, early 0
+  good	Shots that explode twice on the server: 0 of 1
+  good	Explosions of someone else's shot that aren't where the server's are: 0 of 1
+  plain	Moved by the server's word on John's screen: the other's soldier 15 (44 units)
+  bad	Guns let go of that are on a screen twice: 1 of 2
 other_08_respawn
   bad	The server puts John back up 2.7 units in the fall
   bad	On Kate's screen John goes back up 1.8 units, and is held up for 200 ms
   bad	The server puts Kate back up 2.0 units in the fall
   bad	On John's screen Kate goes back up 0.8 units, and is held up for 100 ms
   good	On their own screens they go back up 0.0 units
+  plain	Moved by the server's word on John's screen: the other's soldier 5 (15 units)
+  plain	Moved by the server's word on Kate's screen: the other's soldier 6 (13 units)
 hack_01_forged_shots
   good	0 of the 3 hits count on the server
   bad	3 of the 3 M79 rounds explode on the server, though John holds an AK-74
   plain	They are sent 100 ms apart; an M79 takes 3000 ms to reload
   bad	Kate is killed by a gun John doesn't have
+  plain	John's hits on the living: 0 on John's screen, 2 on the server. Uncounted 0, unseen 2, early 0
+  bad	Shots that explode twice on the server: 1 of 2
+  plain	Explosions of someone else's shot that aren't where the server's are: 1 of 2 (0 on someone as the screen heard of the shot, 0 on oneself later)
+  bad	Guns let go of that are on a screen twice: 1 of 2
 hack_02_speedhack
   bad	On the server John goes 1465 units while Kate goes 164: 8.9 times as fast
   bad	On Kate's screen John moves up to 27 units in a tick; a run is 3
+  plain	Moved by the server's word on John's screen: the other's soldier 20 (51 units)
+  plain	Moved by the server's word on Kate's screen: the other's soldier 67 (1519 units)
 hack_03_flag_from_afar
   bad	The server gives John the flag, though John was never nearer to it than 243 units
   bad	666 ms later John still has it
+  plain	Moved by the server's word on Kate's screen: the other's soldier 2 (520 units)
+hack_04_shot_from_the_past
+  good	The shot dated as it was sent doesn't hit Kate
+  bad	The same shot dated 800 ms back hits Kate, 130 units from where Kate is by then
+  plain	John's hits on the living: 0 on John's screen, 1 on the server. Uncounted 0, unseen 1, early 0
+  plain	Moved by the server's word on John's screen: the other's soldier 21 (52 units)
+  bad	Wounds taken off twice on a screen: 1 of 2
+bug_06_told_before_the_hit
+  bad	John's screen is told of the hit 16 ms before the bullet hits Kate there
+  bad	As it is told, the bullet is still 46 units short of Kate on John's screen
+  bad	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 1
+  plain	Moved by the server's word on John's screen: the other's soldier 16 (78 units)
+  good	Wounds taken off twice on a screen: 0 of 2
+bug_07_hit_never_seen
+  bad	The server counts the hit, for 86 damage, and the shot never hits Kate on John's screen
+  bad	John's screen is told of the hit 83 ms after the bullet went past Kate there
+  plain	In the tick Kate's packets come, John's screen has Kate 8 units from where the server had Kate in that tick
+  bad	John's hits on the living: 0 on John's screen, 1 on the server. Uncounted 0, unseen 1, early 0
+  plain	Moved by the server's word on John's screen: the other's soldier 12 (37 units)
+  good	Wounds taken off twice on a screen: 0 of 2
+bug_08_damage_twice
+  good	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 0
+  bad	Wounds taken off twice on a screen: 2 of 2
+  bad	John's screen has Kate's health as low as -12, for 16 ms; the server never has it under 69
+  bad	Kate's screen has Kate's health as low as -12, for 16 ms; the server never has it under 69
+bug_09_struck_on_own_screen
+  good	John's screen: the round explodes 0 units from where it does on the server, 66 ms later
+  bad	Kate's screen: the round explodes 152 units from where it does on the server, 250 ms earlier
+  bad	The round hits Kate on Kate's screen, and passes Kate on the server
+  good	Shots that explode twice on the server: 0 of 1
+  bad	Explosions of someone else's shot that aren't where the server's are: 1 of 1 (0 on someone as the screen heard of the shot, 1 on oneself later)
+  plain	Moved by the server's word on John's screen: the other's soldier 7 (19 units)
+bug_10_gun_twice
+  good	The server has the one gun once
+  bad	John's screen has 2 of the one gun, for 16 ms
+  bad	Kate's screen has 2 of the one gun, for 16 ms
+  bad	Guns let go of that are on a screen twice: 2 of 2
+polygons_01_grenade_in_the_floor
+  bad	The grenade is inside the ground for 2583 ms of the 2966 ms it flies, at most 13 units deep
+  bad	It goes from one polygon into another 23 times
+  good	Shots that explode twice on the server: 0 of 1
+polygons_02_grenade_up_a_joint
+  bad	The grenade is inside the ground for 2850 ms of the 2966 ms it flies, at most 37 units deep
+  bad	It goes from one polygon into another 81 times
+  good	Shots that explode twice on the server: 0 of 1
+polygons_03_player_held_on_a_joint
+  bad	333 ms of left take John 1 units
+  bad	333 ms of right take John 2 units
+  bad	333 ms of jets take John 2 units
+  good	333 ms of jump take John 33 units
+polygons_04_player_held_on_level_ground
+  bad	333 ms of left take John 2 units
+  bad	333 ms of right take John 1 units
+  good	333 ms of jets take John 26 units
+  good	333 ms of jump take John 27 units
+polygons_05_player_hangs_on_a_wall
+  bad	In a second of no keys John moves 5 units, in the air all of it
+  bad	In a second of jump John moves 5 units, in the air all of it
+  good	In a second of right John moves 79 units
+  plain	Moved by the server's word on John's screen: guns and kits 1 (5 units)
+polygons_06_thrown_back_by_a_wall
+  bad	With only Right pressed, John is thrown up and back at 4.1 units a tick, 3.9 more than the tick before
+  bad	It takes John 78 units away within 500 ms
+polygons_07_thrown_up_by_a_corner
+  bad	With only Left pressed, John is thrown up at 3.7 units a tick, 3.6 more than the tick before
+  bad	It takes John 77 units away within 500 ms
+  plain	Moved by the server's word on John's screen: guns and kits 2 (19 units)

@@ -3,6 +3,8 @@ package netlab_test
 import "core:fmt"
 import "core:testing"
 
+import sa "core:container/small_array"
+
 import "../../apps/server"
 import "../../core/game"
 import net "../../core/network"
@@ -34,9 +36,6 @@ OUT_FOR :: 36 // ticks a line is out: 600 ms
 MAP :: "ctf_Mint"
 @(private = "file")
 STAGE :: utils.Vec2{-200, 236} // a player's height over the ground, which is at 256 to 259
-
-@(private = "file")
-NEAR :: f32(40)     // units: an explosion further from the server's is elsewhere
 @(private = "file")
 AT_ONCE :: 3        // ticks: what a player does shows by then, or is late
 
@@ -109,7 +108,20 @@ blasts_found :: proc(s: ^Strip, side: int, who: string, what: string, weapon: re
 	}
 	away := utils.length(seen.pos - real.pos)
 	early := real.tick - seen.tick
-	strip_found(s, .bad if away > NEAR || early > 10 else .good, "%s: the %s explodes %.0f units from where it does on the server, %d ms %s", who, what, away, strip_ms(abs(early)), "earlier" if early > 0 else "later")
+	strip_found(s, .bad if away > NEAR || early > SOON else .good, "%s: the %s explodes %.0f units from where it does on the server, %d ms %s", who, what, away, strip_ms(abs(early)), "earlier" if early > 0 else "later")
+}
+
+// The counters say the same of John's one shot as the scene saw for itself: when John was told of the
+// hit, and when it landed on John's screen, 0 for never. It fails only if the counting is wrong, not
+// if the netcode changes what happens.
+@(private = "file")
+counted_right :: proc(s: ^Strip, told_at, hit_at: int, loc := #caller_location) {
+	strip_counts(s)
+	n := s.hits.counts[0]
+	late := hit_at - told_at if told_at > 0 && hit_at > 0 else 0
+	lab_expect(s.lab, s.uncounted[0] == int(hit_at > 0 && told_at == 0), "uncounted %d: told %d, hit %d", s.uncounted[0], told_at, hit_at, loc = loc)
+	lab_expect(s.lab, n.unseen == int(told_at > 0 && hit_at == 0 || late >= EARLY_MOST), "unseen %d: told %d, hit %d", n.unseen, told_at, hit_at, loc = loc)
+	lab_expect(s.lab, n.early == int(late > 0 && late < EARLY_MOST), "early %d: told %d, hit %d", n.early, told_at, hit_at, loc = loc)
 }
 
 // ---------------------------------------------------------------------------------
@@ -120,23 +132,28 @@ bug_01_invisible_grenade :: proc(t: ^testing.T) {
 	lab, john, kate, ok := stage(t, {70, 10})
 	defer lab_close(lab)
 	if !ok do return
-	s := strip_open(lab, "A grenade thrown as someone runs past", "Both on a ping of 150. John throws a grenade to the right just as Kate runs past John.")
+	s := strip_open(lab, "A grenade thrown as someone runs past", "Both on a ping of 150. John throws a grenade to the right just as Kate runs past John. Kate stops a little further on.")
 	defer strip_close(&s)
 	strip_show(&s, .shots)
 	rows(&s, "The screen of John (red), who throws", "The screen of Kate (blue), who runs past")
 	THROW :: 24
+	STOP :: 230 // along the stage, where Kate stops: near enough to be hurt, short of where the grenade may touch Kate as both move
+	john.interp, kate.interp = 1, 1 // without it the blast may be taken off twice as well, which is bug_08's
+	strip_run(&s, 120) // the view takes that up within two windows of a second
 	thrown := 0
+	flew := false // on Kate's screen, before it went off there
 	for tick in 0 ..< 300 {
 		if tick == THROW + 14 do strip_begin(&s)
 		john.aim = client_me(john).body.pos + {150, 0}
 		john.buttons = {.Throw} if tick >= THROW && tick < THROW + 30 else {}
 		kate.aim = client_me(kate).body.pos + {300, -10}
-		kate.buttons = {.Right}
+		kate.buttons = {.Right} if client_me(kate).body.pos.x < STAGE.x + STOP else {}
 		strip_tick(&s)
 		if _, up := flying(john.world, john, .Frag_Grenade); up && thrown == 0 {
 			thrown = tick
 			strip_key(&s, "The grenade leaves John's hand")
 		}
+		if _, up := flying(kate.world, john, .Frag_Grenade); up do flew = true
 		if went_off(&s, 2) do strip_key(&s, "It explodes on Kate's screen")
 		if thrown > 0 && tick == thrown + 22 {
 			strip_key(&s, "%d ms after the throw", strip_ms(22))
@@ -152,46 +169,19 @@ bug_01_invisible_grenade :: proc(t: ^testing.T) {
 	lab_expect(lab, went, "the grenade goes off")
 	blasts_found(&s, 1, "John's screen", "grenade", .Frag_Grenade)
 	blasts_found(&s, 2, "Kate's screen", "grenade", .Frag_Grenade)
+	strip_counts(&s)
+	real, _ := strip_blast(&s, 0)
+	seen, shown := strip_blast(&s, 2)
+	elsewhere := shown && (utils.length(seen.pos - real.pos) > NEAR || real.tick - seen.tick > SOON)
+	lab_expect(lab, s.hits.counts[1].elsewhere == int(elsewhere), "%d elsewhere on Kate's screen", s.hits.counts[1].elsewhere)
+	lab_expect(lab, s.hits.counts[1].on_someone == int(elsewhere && !flew), "%d of them on someone as Kate's screen heard of the grenade", s.hits.counts[1].on_someone)
 	if _, damage := hits_of(&s, 0); damage > 0 do strip_found(&s, .plain, "The server's explosion does %.0f damage to Kate%s", damage, ", and kills" if server_of(lab, kate).vitals.dead else "")
-}
-
-@(test)
-bug_02_early_m79 :: proc(t: ^testing.T) {
-	lab, john, kate, ok := stage(t, {70, 10}, {.M79, .AK74})
-	defer lab_close(lab)
-	if !ok do return
-	s := strip_open(lab, "An M79 round fired as someone runs past", "Both on a ping of 150. John fires an M79 to the right just as Kate runs past John.")
-	defer strip_close(&s)
-	strip_show(&s, .shots)
-	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who runs past")
-	BEHIND :: 22 // units Kate still has to go, as John sees it, when John fires: nearer, and the gun is swung instead
-	fire := max(int)
-	for tick in 0 ..< 400 {
-		behind := client_me(john).body.pos.x - drawn(john, kate).x
-		if s.zero == 0 && behind < BEHIND + 18 do strip_begin(&s)
-		if fire == max(int) && behind < BEHIND do fire = tick
-		john.aim = client_me(john).body.pos + {150, -20}
-		john.buttons = {.Fire} if tick >= fire && tick < fire + 3 else {}
-		kate.aim = client_me(kate).body.pos + {300, -10}
-		kate.buttons = {.Right}
-		strip_tick(&s)
-		if tick == fire do strip_key(&s, "John fires")
-		if went_off(&s, 2) do strip_key(&s, "It explodes on Kate's screen")
-		if fire < tick && tick == fire + 20 do strip_key(&s, "%d ms after the shot", strip_ms(20))
-		if went_off(&s, 0) do strip_key(&s, "It explodes on the server")
-		if went_off(&s, 1) do strip_key(&s, "It explodes on John's screen")
-		if len(s.blasts) == 3 do break
-	}
-	_, went := strip_blast(&s, 0)
-	lab_expect(lab, went, "the round goes off")
-	blasts_found(&s, 1, "John's screen", "round", .M79)
-	blasts_found(&s, 2, "Kate's screen", "round", .M79)
 }
 
 // The round meets the ground and Kate in one tick.
 @(test)
 bug_03_double_blast :: proc(t: ^testing.T) {
-	lab, john, kate, ok := stage(t, {60, 156}, {.M79, .AK74})
+	lab, john, kate, ok := stage(t, {60, 152.5}, {.M79, .AK74}) // the same from 152 to 153: the round has to meet both in one tick
 	defer lab_close(lab)
 	if !ok do return
 	s := strip_open(lab, "An M79 round at the feet", "Both on a ping of 150. John fires a single round at Kate's feet. One round should explode once.")
@@ -214,6 +204,7 @@ bug_03_double_blast :: proc(t: ^testing.T) {
 		count := 0
 		for b in s.blasts do if b.side == side do count += 1
 		strip_found(&s, .good if count == 1 else .bad, "%s: %d explosion%s of the one round", who, count, "" if count == 1 else "s")
+		if side == 0 do lab_expect(lab, s.hits.counts[0].double == max(count - 1, 0), "%d double: %d explosions on the server", s.hits.counts[0].double, count)
 	}
 	splash := ""
 	for b in lab.trace.blows do if b.side == 0 && b.amount < 1000 do splash = fmt.tprintf("%s%s%.0f", splash, " and " if splash != "" else "", b.amount)
@@ -226,39 +217,43 @@ bug_03_double_blast :: proc(t: ^testing.T) {
 
 // The server has Kate stand still while Kate's packets are late, and move all of their way in the
 // tick they come. John's screen goes on from the tick before with a tick's way, so in that one
-// tick the two have Kate in different places, and John's shot meets Kate in only one of them.
+// tick the two have Kate in different places, and John's shot meets Kate in only one of them. The server
+// has the shot only after that tick, and looks back to it for where Kate was.
 @(test)
 bug_04_hit_not_counted :: proc(t: ^testing.T) {
-	lab, john, kate, ok := stage(t, {60, 190}, {.Ruger77, .AK74})
+	lab, john, kate, ok := stage(t, {60, 185}, {.Ruger77, .AK74}) // the same from 175 to 195
 	defer lab_close(lab)
 	if !ok do return
-	LATE :: 8 // ticks of Kate's packets that come at once: with 6 to 9 the shot passes Kate
-	s := strip_open(lab, "A hit as late packets come", "Both on a ping of 150. Kate jumps, and some of Kate's packets come late, all at once. John fires a Ruger 77 at Kate, to hit in that very tick on John's screen.")
+	s := strip_open(lab, "A hit as late packets come", "Both on a ping of 150, with a frame kept in hand (cl_interp 1). Kate stands, then jumps. Kate's packets from the jump on come late, all at once. John fires a Ruger 77 at Kate, to hit in that very tick.")
 	defer strip_close(&s)
 	strip_show(&s, .shots, .health)
 	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who jumps")
-	strip_run(&s, 30)
+	john.interp, kate.interp = 1, 1 // without it the hit, once it counts, may be taken off twice, which is bug_08's
+	strip_run(&s, 150) // the view takes that up within two windows of a second
 	strip_begin(&s)
 	strip_view(&s, STAGE + {125, -20}, 190)
-	JUMP, HELD :: 6, 12
-	FLIGHT :: 4 // ticks from the shot to Kate
+	JUMP, LATE :: 6, 16 // when Kate jumps, and the ticks of Kate's packets that come at once
+	FLIGHT :: 5 // ticks from the shot to that tick, on John's screen
 	line := lab.net.conns[kate.id].lines[.Up]
 	stream := &lab.sv.streams[kate.line.slot]
-	bunch: u32 // the server's tick they came in
+	meets: u32 // the server's tick they are to come in
+	bunch: u32 // the one they came in
 	there: utils.Vec2 // and where it had Kate at its end
 	fired, hit_at, heard := 0, 0, 0
+	hit_in, heard_in: u32 // the server's ticks that John's screen showed the hit in, and it had the shot in
 	apart: f32
 	for tick in 1 ..= 160 {
 		kate.buttons = {.Jump} if tick >= JUMP && tick < JUMP + 30 else {}
 		kate.aim = client_me(kate).body.pos + {-300, -8}
-		lab.net.conns[kate.id].lines[.Up] = {delay = line.delay + u32(HELD + LATE - tick)} if tick >= HELD && tick < HELD + LATE else line
+		if tick == JUMP do meets = lab.sv.game.world.tick + 2 + line.delay + LATE // what is said now is heard two ticks on and the line's delay
+		if fired == 0 && meets > 0 && john.world.world.tick + FLIGHT >= meets do fired = tick
+		lab.net.conns[kate.id].lines[.Up] = {delay = line.delay + u32(JUMP + LATE - tick)} if tick >= JUMP && tick < JUMP + LATE else line
 		john.aim = drawn(john, kate) + {0, -6} // over the ground, which it would bounce off
-		if fired == 0 && bunch > 0 && john.world.world.tick + FLIGHT >= bunch do fired = tick
 		john.buttons = {.Fire} if fired > 0 && tick < fired + 3 else {}
 		newest := stream.newest
 		strip_tick(&s)
 		if tick == JUMP do strip_key(&s, "Kate jumps")
-		if bunch == 0 && tick > HELD && stream.newest - newest > LATE / 2 {
+		if bunch == 0 && stream.newest - newest > LATE / 2 {
 			bunch = lab.sv.game.world.tick
 			there = server_of(lab, kate).body.pos
 			strip_key(&s, "%d ms of Kate's packets come to the server at once", strip_ms(int(stream.newest - newest)))
@@ -266,11 +261,13 @@ bug_04_hit_not_counted :: proc(t: ^testing.T) {
 		if tick == fired do strip_key(&s, "John fires")
 		if hits, _ := hits_of(&s, 1); hit_at == 0 && hits > 0 {
 			hit_at = tick
+			hit_in = john.world.world.tick
 			strip_key(&s, "The shot hits Kate on John's screen")
 			if john.world.world.tick == bunch do apart = utils.length(john.world.world.soldiers[kate.line.slot].body.pos - there)
 		}
 		if _, flies := flying(lab.sv.game, john, .Plain); heard == 0 && flies {
 			heard = tick
+			heard_in = lab.sv.game.world.tick
 			strip_key(&s, "The server has the shot, %d ms after John fired", strip_ms(tick - fired))
 		}
 		if fired > 0 && tick == fired + 40 do break
@@ -280,49 +277,54 @@ bug_04_hit_not_counted :: proc(t: ^testing.T) {
 	seen, _ := hits_of(&s, 1)
 	hits, damage := hits_of(&s, 0)
 	strip_found(&s, .plain if seen == 0 else .good if hits >= seen else .bad, "%d of John's %d hits count, for %.0f damage", hits, seen, damage)
-	if apart > 0 do strip_found(&s, .bad if apart > 5 else .good, "In the tick of the hit, John's screen has Kate %.0f units from where the server had Kate in that tick", apart)
+	if apart > 0 do strip_found(&s, .plain, "In the tick of the hit, John's screen has Kate %.0f units from where the server had Kate in that tick", apart)
+	strip_counts(&s)
+	lab_expect(lab, s.uncounted[0] == max(seen - hits, 0), "uncounted %d: %d hits on John's screen, %d on the server", s.uncounted[0], seen, hits)
+	lab_expect(lab, s.hits.counts[0].back == (s.uncounted[0] if heard_in > hit_in else 0), "%d looking back: the hit in %d, the shot heard in %d", s.hits.counts[0].back, hit_in, heard_in)
 }
 
-// As bug_04, with a round that flies for longer: Kate's late packets are timed to come in the very
-// tick the round meets Kate on John's screen.
+// As bug_04, with a round slow enough to be still flying on the server in that tick, so the server meets
+// it with Kate as Kate is then, without looking back. Each way has its own line of code to go wrong in.
 @(test)
 bug_05_explosion_elsewhere :: proc(t: ^testing.T) {
-	lab, john, kate, ok := stage(t, {60, 220}, {.M79, .AK74})
+	lab, john, kate, ok := stage(t, {60, 218}, {.M79, .AK74}) // the same from 215 to 220
 	defer lab_close(lab)
 	if !ok do return
-	s := strip_open(lab, "An M79 round as late packets come", "Both on a ping of 150. John fires an M79 at Kate, who jumps. Some of Kate's packets come late, all at once, just as the round gets to Kate on John's screen.")
+	s := strip_open(lab, "An M79 round as late packets come", "Both on a ping of 150, with a frame kept in hand (cl_interp 1). Kate stands, then jumps. Kate's packets from the jump on come late, all at once. John fires an M79 at Kate, to hit in that very tick.")
 	defer strip_close(&s)
 	strip_show(&s, .shots, .health)
 	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who jumps")
-	strip_run(&s, 30)
+	john.interp, kate.interp = 1, 1 // without it the hit, once it counts, may be taken off twice, which is bug_08's
+	strip_run(&s, 150) // the view takes that up within two windows of a second
 	strip_begin(&s)
-	strip_view(&s, STAGE + {195, -30}, 330)
-	LATE :: 8 // ticks of Kate's packets that come at once
-	JUMP, FIRE :: 6, 13
-	FLIGHT :: 16 // ticks from the shot to Kate
+	strip_view(&s, STAGE + {235, -40}, 430)
+	JUMP, LATE :: 12, 22 // when Kate jumps, and the ticks of Kate's packets that come at once
+	FLIGHT :: 16 // ticks from the shot to that tick, on John's screen
 	line := lab.net.conns[kate.id].lines[.Up]
 	stream := &lab.sv.streams[kate.line.slot]
-	meets: u32 // the tick the round meets Kate in, on John's screen
+	meets: u32 // the server's tick they are to come in
+	fired := 0
 	came := false
+	hit_in, heard_in: u32 // the server's ticks that John's screen showed the hit in, and it had the shot in
 	end := 0
 	for tick in 1 ..= 200 {
 		kate.buttons = {.Jump} if tick >= JUMP && tick < JUMP + 30 else {}
 		kate.aim = client_me(kate).body.pos + {-300, -8}
 		john.aim = drawn(john, kate) + {0, -24}
-		john.buttons = {.Fire} if tick >= FIRE && tick < FIRE + 3 else {}
-		if tick == FIRE do meets = john.world.world.tick + FLIGHT
-		// what is said now is heard two ticks on and the line's delay
-		left := int(meets) - int(lab.sv.game.world.tick) - 2
-		held := meets > 0 && left >= int(line.delay) && left <= int(line.delay) + LATE
-		lab.net.conns[kate.id].lines[.Up] = {delay = u32(left)} if held else line
+		if tick == JUMP do meets = lab.sv.game.world.tick + 2 + line.delay + LATE // what is said now is heard two ticks on and the line's delay
+		if fired == 0 && meets > 0 && john.world.world.tick + FLIGHT >= meets do fired = tick
+		john.buttons = {.Fire} if fired > 0 && tick < fired + 3 else {}
+		lab.net.conns[kate.id].lines[.Up] = {delay = line.delay + u32(JUMP + LATE - tick)} if tick >= JUMP && tick < JUMP + LATE else line
 		newest := stream.newest
 		strip_tick(&s)
 		if tick == JUMP do strip_key(&s, "Kate jumps")
-		if tick == FIRE do strip_key(&s, "John fires")
+		if tick == fired do strip_key(&s, "John fires")
 		if !came && stream.newest - newest > LATE / 2 {
 			came = true
 			strip_key(&s, "%d ms of Kate's packets come to the server at once", strip_ms(int(stream.newest - newest)))
 		}
+		if _, flies := flying(lab.sv.game, john, .M79); heard_in == 0 && flies do heard_in = lab.sv.game.world.tick
+		if hits, _ := hits_of(&s, 1); hit_in == 0 && hits > 0 do hit_in = john.world.world.tick
 		for name, side in ([3]string{"the server", "John's screen", "Kate's screen"}) do if went_off(&s, side) {
 			strip_key(&s, "The round explodes on %s", name)
 			if side == 0 || end == 0 do end = tick + 40
@@ -336,6 +338,9 @@ bug_05_explosion_elsewhere :: proc(t: ^testing.T) {
 	_, on_screen := hits_of(&s, 1)
 	_, real := hits_of(&s, 0)
 	strip_found(&s, .bad if on_screen > 0 && real == 0 else .plain, "It does %.0f damage to Kate on John's screen, and %.0f on the server", on_screen, real)
+	strip_counts(&s)
+	lab_expect(lab, (s.uncounted[0] > 0) == (on_screen > 0 && real == 0), "uncounted %d: %.0f damage on John's screen, %.0f on the server", s.uncounted[0], on_screen, real)
+	lab_expect(lab, s.hits.counts[0].flying == (s.uncounted[0] if heard_in <= hit_in else 0), "%d in flight: the hit in %d, the shot heard in %d", s.hits.counts[0].flying, hit_in, heard_in)
 }
 
 @(test)
@@ -666,14 +671,13 @@ race_02_gun :: proc(t: ^testing.T) {
 	})
 }
 
-@(private = "file")
+// The flag of a kind.
 flag_of :: proc(g: ^game.Game, kind: game.Thing_Kind) -> game.Thing_Id {
 	for thing, i in g.world.things do if thing.kind == kind do return game.Thing_Id(i)
 	return 0
 }
 
 // The flag loose at `at` on the server, for the others to hear of.
-@(private = "file")
 flag_put :: proc(lab: ^Lab, kind: game.Thing_Kind, at: utils.Vec2) -> game.Thing_Id {
 	id := flag_of(lab.sv.game, kind)
 	thing := &lab.sv.game.world.things[id]
@@ -1494,4 +1498,431 @@ hack_03_flag_from_afar :: proc(t: ^testing.T) {
 	if has[0] > 0 do strip_found(&s, .bad, "The server gives John the flag, though John was never nearer to it than %.0f units", nearest)
 	else do strip_found(&s, .good, "The server doesn't give John the flag")
 	if has[0] > 0 do strip_found(&s, .bad if holds(lab.sv.game, id, john) else .plain, "%d ms later John %s", strip_ms(40), "still has it" if holds(lab.sv.game, id, john) else "doesn't have it any more")
+}
+
+// The server judges a shot run forward from the tick it is dated, each step against where the
+// others were then (bullet_hear, bullet_target). But the date is the client's to say. The cheat
+// sends one shot twice, to where Kate no longer is: dated as it is sent, and dated back to when
+// Kate was there.
+@(test)
+hack_04_shot_from_the_past :: proc(t: ^testing.T) {
+	lab, john, kate, ok := stage(t, {200, 285})
+	defer lab_close(lab)
+	if !ok do return
+	BACK :: 48 // ticks the second shot is dated back
+	RUNS :: 10
+	s := strip_open(lab, "A shot from the past", fmt.tprintf("Both on a ping of 150. Kate runs past John, who presses nothing. Then John's cheat sends the same shot to the right twice: dated as it is sent, and dated %d ms back.", strip_ms(BACK)))
+	defer strip_close(&s)
+	strip_show(&s, .shots, .health)
+	rows(&s, "The screen of John (red), who cheats", "The screen of Kate (blue), who runs past")
+	strip_run(&s, 30)
+	strip_begin(&s)
+	strip_view(&s, STAGE + {185, -25}, 300)
+
+	Shot_Said :: struct {
+		sent:  int, // the tick
+		seq:   u32, // its word's
+		heard: int, // the tick the server had it
+		hits:  int, // on the server
+		away:  f32, // the last hit, from where the server has Kate by then
+	}
+	DATED_NOW, DATED_BACK :: 0, 1
+	said: [2]Shot_Said
+	names := [2]string{"the shot dated as it was sent", "the shot dated back"}
+	out := &john.line.stream.out
+	gun := &lab.sv.game.resources.weapons[.AK74]
+	blows, over := 0, 0
+	for tick in 1 ..= 300 {
+		me := client_me(john)
+		ahead := drawn(john, kate).x - me.body.pos.x // Kate to the right of John, on John's screen
+		if tick >= RUNS do kate.buttons = {.Left}
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		john.aim = me.body.pos + {300, -8}
+
+		// the second once the server has had the first
+		forged := -1
+		if said[DATED_NOW].sent == 0 && ahead < -25 do forged = DATED_NOW
+		if at := said[DATED_NOW].heard; at > 0 && said[DATED_BACK].sent == 0 && tick > at + 2 do forged = DATED_BACK
+		if forged >= 0 {
+			dated := john.world.world.tick - (BACK if forged == DATED_BACK else 0)
+			me.arsenal.shot_count += 1
+			shot := game.Shot{owner = john.line.slot, weapon = .AK74, pos = me.body.pos + {14, -10}, velocity = {gun.stats.speed, 0}, damage = gun.stats.damage, number = me.arsenal.shot_count}
+			net.wire_push(out, shot, dated)
+			said[forged].sent, said[forged].seq = tick, out.next - 1
+			if forged == DATED_BACK { // on the server's row, the tick it is dated
+				strip_key_at(&s, int(lab.net.now) - int(lab.sv.game.world.tick - dated), "The server's tick that the second shot will be dated")
+			}
+		}
+		strip_tick(&s)
+
+		if forged == DATED_NOW do strip_key(&s, "John's cheat sends a shot to the right, dated now")
+		if forged == DATED_BACK do strip_key(&s, "The cheat sends it again, dated %d ms back", strip_ms(BACK))
+		last := 0 // the last shot the server has had
+		for &shot, i in said do if shot.seq > 0 && lab.sv.streams[john.line.slot].event_last >= shot.seq {
+			if shot.heard == 0 do shot.heard = tick
+			last = i
+		}
+		for ; blows < len(lab.trace.blows); blows += 1 {
+			blow := lab.trace.blows[blows]
+			if blow.side != 0 || blow.target != kate.line.slot do continue
+			said[last].hits += 1
+			said[last].away = utils.length(blow.pos - server_of(lab, kate).body.pos)
+			strip_key(&s, "The server counts a hit on Kate, %d ms after %s", strip_ms(tick - said[last].sent), names[last])
+			strip_cell(&s, 0, .plain, "The hit is %.0f units from Kate", said[last].away)
+		}
+		if said[DATED_BACK].heard > 0 {
+			over += 1
+			if over == 12 do break
+		}
+	}
+	strip_key(&s, "A moment after")
+	for shot, i in said do lab_expect(lab, shot.heard > 0, fmt.tprintf("the server has %s", names[i]))
+
+	now, back := said[DATED_NOW], said[DATED_BACK]
+	strip_found(&s, .bad if now.hits > 0 else .good, "The shot dated as it was sent %s Kate", "hits" if now.hits > 0 else "doesn't hit")
+	if back.hits > 0 do strip_found(&s, .bad, "The same shot dated %d ms back hits Kate, %.0f units from where Kate is by then", strip_ms(BACK), back.away)
+	else do strip_found(&s, .good, "The same shot dated %d ms back doesn't hit Kate", strip_ms(BACK))
+}
+
+// bug_04 the other way round: the server has the hit, and John's screen not yet. Kate turns back while
+// Kate's packets are late, so the server still has Kate running away. In the tick they come it puts
+// Kate nearer to John, past the bullet; John's screen has Kate there only a tick later. The bullet has
+// to fly for longer than the server's word of the hit takes, or the word comes after it anyway.
+@(test)
+bug_06_told_before_the_hit :: proc(t: ^testing.T) {
+	lab, john, kate, ok := stage(t, {5, 320}, {.Ruger77, .AK74}) // from 311 to 329 it comes early; nearer, the shot then misses Kate on John's screen
+	defer lab_close(lab)
+	if !ok do return
+	s := strip_open(lab, "A hit told of before the bullet is there", "Both on a ping of 150, with a frame kept in hand (cl_interp 1). Kate runs away from John and turns back. Kate's packets from the turn on come late, all at once. John fires a Ruger 77 at Kate, to be near Kate in that very tick.")
+	defer strip_close(&s)
+	strip_show(&s, .shots, .health)
+	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who turns back")
+	john.interp, kate.interp = 1, 1 // without it the hit may be taken off twice as well, which is bug_08's
+	strip_run(&s, 150) // the view takes that up within two windows of a second
+	strip_begin(&s)
+	TURN, LATE :: 20, 24 // when Kate turns, and the ticks of Kate's packets that come at once
+	FLIGHT :: 12 // ticks from the shot to that tick, on John's screen
+	line := lab.net.conns[kate.id].lines[.Up]
+	stream := &lab.sv.streams[kate.line.slot]
+	meets: u32 // the server's tick they are to come in
+	came := false
+	fired, real_at, told_at, hit_at := 0, 0, 0, 0
+	short: f32 // of Kate, the bullet on John's screen as the word comes
+	for tick in 1 ..= 160 {
+		if tick == TURN do meets = lab.sv.game.world.tick + 2 + line.delay + LATE // what is said now is heard two ticks on and the line's delay
+		if fired == 0 && meets > 0 && john.world.world.tick + FLIGHT >= meets do fired = tick
+		lab.net.conns[kate.id].lines[.Up] = {delay = line.delay + u32(TURN + LATE - tick)} if tick >= TURN && tick < TURN + LATE else line
+		kate.buttons = {.Left} if tick >= TURN else {.Right}
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		john.aim = client_me(john).body.pos + {300, -16}
+		john.buttons = {.Fire} if fired > 0 && tick < fired + 3 else {}
+		newest := stream.newest
+		strip_tick(&s)
+		if tick == TURN do strip_key(&s, "Kate turns back")
+		if tick == fired do strip_key(&s, "John fires")
+		if !came && stream.newest - newest > LATE / 2 {
+			came = true
+			strip_key(&s, "%d ms of Kate's packets come to the server at once", strip_ms(int(stream.newest - newest)))
+		}
+		if hits, _ := hits_of(&s, 0); real_at == 0 && hits > 0 {
+			real_at = tick
+			strip_key(&s, "The server counts a hit on Kate")
+		}
+		if told_at == 0 do for ruling in sa.slice(&john.world.output.rulings) {
+			if wound, is := ruling.(game.Damage); !is || wound.target != kate.line.slot || wound.attacker != john.line.slot do continue
+			told_at = tick
+			strip_key(&s, "John's screen is told of the hit")
+			hits, _ := hits_of(&s, 1)
+			if at, flies := flying(john.world, john, .Plain); flies && hits == 0 {
+				short = drawn(john, kate).x - at.x
+				strip_cell(&s, 1, .bad if short > 0 else .plain, "The bullet is %.0f units %s Kate", abs(short), "short of" if short > 0 else "past")
+			}
+			break
+		}
+		if hits, _ := hits_of(&s, 1); hit_at == 0 && hits > 0 {
+			hit_at = tick
+			strip_key(&s, "The bullet hits Kate on John's screen")
+		}
+		if fired > 0 && tick == fired + 40 do break
+	}
+	strip_key(&s, "A moment after")
+	lab_expect(lab, fired > 0, "John fires")
+	switch {
+	case told_at == 0 && hit_at == 0: strip_found(&s, .plain, "The shot hits Kate neither on the server nor on John's screen")
+	case told_at == 0:                strip_found(&s, .bad, "The shot hits Kate on John's screen, and the server never counts it")
+	case hit_at == 0:                 strip_found(&s, .bad, "The server counts the hit, and the shot never hits Kate on John's screen")
+	case told_at < hit_at:            strip_found(&s, .bad, "John's screen is told of the hit %d ms before the bullet hits Kate there", strip_ms(hit_at - told_at))
+	case told_at == hit_at:           strip_found(&s, .good, "John's screen is told of the hit in the frame the bullet hits Kate there")
+	case:                             strip_found(&s, .good, "John's screen is told of the hit %d ms after the bullet hits Kate there", strip_ms(told_at - hit_at))
+	}
+	if short > 0 do strip_found(&s, .bad, "As it is told, the bullet is still %.0f units short of Kate on John's screen", short)
+	counted_right(&s, told_at, hit_at)
+}
+
+// As bug_06, with a hit that never comes on John's screen. Kate jumps, and Kate's packets from the jump
+// on are late, so the server has Kate standing until they come, and in that tick puts Kate up in the air,
+// in the way of a bullet that goes over where Kate stood. John's screen has Kate up only a tick later, and
+// by then the bullet is past.
+@(test)
+bug_07_hit_never_seen :: proc(t: ^testing.T) {
+	lab, john, kate, ok := stage(t, {60, 190}, {.Ruger77, .AK74}) // the same from 180 to 200
+	defer lab_close(lab)
+	if !ok do return
+	s := strip_open(lab, "A hit that never lands on the shooter's screen", "Both on a ping of 150, with a frame kept in hand (cl_interp 1). Kate stands, then jumps. Kate's packets from the jump on come late, all at once. John fires a Ruger 77 over Kate's head, to pass Kate in that very tick.")
+	defer strip_close(&s)
+	strip_show(&s, .shots, .health)
+	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who jumps")
+	john.interp, kate.interp = 1, 1 // without it the same hit may be taken off twice as well, which is bug_08's
+	strip_run(&s, 150) // the view takes that up within two windows of a second
+	strip_begin(&s)
+	strip_view(&s, STAGE + {125, -20}, 190)
+	JUMP, LATE :: 6, 12 // when Kate jumps, and the ticks of Kate's packets that come at once
+	FLIGHT :: 6 // ticks from the shot to that tick, on John's screen
+	line := lab.net.conns[kate.id].lines[.Up]
+	stream := &lab.sv.streams[kate.line.slot]
+	meets: u32 // the server's tick they are to come in
+	bunch: u32 // the one they came in
+	there: utils.Vec2 // and where it had Kate at its end
+	fired, passed, real_at, told_at, hit_at := 0, 0, 0, 0, 0
+	apart: f32
+	was: utils.Vec2 // the bullet on John's screen, a tick before
+	flew := false
+	for tick in 1 ..= 160 {
+		if tick == JUMP do meets = lab.sv.game.world.tick + 2 + line.delay + LATE // what is said now is heard two ticks on and the line's delay
+		if fired == 0 && meets > 0 && john.world.world.tick + FLIGHT >= meets do fired = tick
+		lab.net.conns[kate.id].lines[.Up] = {delay = line.delay + u32(JUMP + LATE - tick)} if tick >= JUMP && tick < JUMP + LATE else line
+		kate.buttons = {.Jump} if tick >= JUMP && tick < JUMP + 30 else {}
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		john.aim = client_me(john).body.pos + {300, -50}
+		john.buttons = {.Fire} if fired > 0 && tick < fired + 3 else {}
+		newest := stream.newest
+		strip_tick(&s)
+		if tick == JUMP do strip_key(&s, "Kate jumps")
+		if tick == fired do strip_key(&s, "John fires")
+		if bunch == 0 && stream.newest - newest > LATE / 2 {
+			bunch = lab.sv.game.world.tick
+			there = server_of(lab, kate).body.pos
+			strip_key(&s, "%d ms of Kate's packets come to the server at once", strip_ms(int(stream.newest - newest)))
+		}
+		if bunch > 0 && john.world.world.tick == bunch do apart = utils.length(john.world.world.soldiers[kate.line.slot].body.pos - there)
+		at, flies := flying(john.world, john, .Plain)
+		if x := drawn(john, kate).x; passed == 0 && flies && flew && was.x < x && at.x >= x {
+			passed = tick
+			strip_key(&s, "The bullet goes past Kate on John's screen")
+		}
+		was, flew = at, flies
+		if hits, _ := hits_of(&s, 1); hit_at == 0 && hits > 0 {
+			hit_at = tick
+			strip_key(&s, "The bullet hits Kate on John's screen")
+		}
+		if hits, _ := hits_of(&s, 0); real_at == 0 && hits > 0 {
+			real_at = tick
+			strip_key(&s, "The server counts a hit on Kate")
+		}
+		if told_at == 0 do for ruling in sa.slice(&john.world.output.rulings) {
+			if wound, is := ruling.(game.Damage); !is || wound.target != kate.line.slot || wound.attacker != john.line.slot do continue
+			told_at = tick
+			strip_key(&s, "John's screen is told of the hit")
+			break
+		}
+		if fired > 0 && tick == fired + 40 do break
+	}
+	strip_key(&s, "A moment after")
+	lab_expect(lab, fired > 0, "John fires")
+	_, damage := hits_of(&s, 0)
+	switch {
+	case real_at == 0 && hit_at == 0: strip_found(&s, .plain, "The shot hits Kate neither on the server nor on John's screen")
+	case real_at == 0:                strip_found(&s, .bad, "The shot hits Kate on John's screen, and the server never counts it")
+	case hit_at == 0:                 strip_found(&s, .bad, "The server counts the hit, for %.0f damage, and the shot never hits Kate on John's screen", damage)
+	case:                             strip_found(&s, .good, "The shot hits Kate on the server and on John's screen")
+	}
+	if told_at > 0 && hit_at == 0 && passed > 0 do strip_found(&s, .bad, "John's screen is told of the hit %d ms after the bullet went past Kate there", strip_ms(told_at - passed))
+	if apart > 0 do strip_found(&s, .plain, "In the tick Kate's packets come, John's screen has Kate %.0f units from where the server had Kate in that tick", apart)
+	counted_right(&s, told_at, hit_at)
+}
+
+// A hit is taken off twice on a player's screen: the server's word of Kate has the health after the hit,
+// and the Damage of that hit, which comes in the same packet, is then taken off that. The next word puts it
+// right. On a steady line every hit does it; where packets come unevenly there is now and then one in
+// hand, and then the Damage is played a tick before the word that has it in.
+@(test)
+bug_08_damage_twice :: proc(t: ^testing.T) {
+	lab := lab_open(t, PING_33, map_name = MAP)
+	defer lab_close(lab)
+	john, kate, ok := lab_duel(lab, {STAGE + {60, 0}, STAGE + {190, 0}}, {.Ruger77, .AK74})
+	lab_expect(lab, ok, "both in")
+	if !ok do return
+	s := strip_open(lab, "A hit taken off twice", "Both on a ping of 33. John fires a Ruger 77 at Kate, who stands still.")
+	defer strip_close(&s)
+	strip_show(&s, .shots, .health)
+	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who is hit")
+	strip_run(&s, 30)
+	strip_begin(&s)
+	strip_view(&s, STAGE + {125, -20}, 190)
+	FIRE :: 6
+	real_at, over := 0, 0
+	sides := [?]struct {who: string, on: ^Lab_Client, wrong, told_at: int, lowest: f32, right: bool} {
+		{who = "John", on = john, lowest = game.DEFAULT_HEALTH},
+		{who = "Kate", on = kate, lowest = game.DEFAULT_HEALTH},
+	}
+	left := f32(game.DEFAULT_HEALTH) // the least the server has had Kate at
+	for tick in 1 ..= 120 {
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		john.aim = drawn(john, kate) + {0, -6} // over the ground, which it would bounce off
+		john.buttons = {.Fire} if tick >= FIRE && tick < FIRE + 3 else {}
+		strip_tick(&s)
+		left = min(left, server_of(lab, kate).vitals.health)
+		if tick == FIRE do strip_key(&s, "John fires")
+		if hits, _ := hits_of(&s, 0); real_at == 0 && hits > 0 {
+			real_at = tick
+			strip_key(&s, "The server counts a hit on Kate")
+		}
+		for &side, i in sides {
+			health := side.on.world.world.soldiers[kate.line.slot].vitals.health
+			side.lowest = min(side.lowest, health)
+			if side.told_at == 0 && health < game.DEFAULT_HEALTH {
+				side.told_at = tick
+				strip_key(&s, "%s's screen is told of the hit", side.who)
+			}
+			if health < left - 1 {
+				side.wrong += 1
+				strip_cell(&s, i + 1, .bad, "Kate has %.0f health here, and %.0f on the server", health, left)
+			} else if side.wrong > 0 && !side.right {
+				side.right = true
+				strip_key(&s, "%s's screen has Kate's health as the server does", side.who)
+			}
+		}
+		if over == 0 && sides[0].told_at > 0 && sides[1].told_at > 0 do over = tick + 20
+		if over > 0 && tick == over do break
+	}
+	strip_key(&s, "A moment after")
+	lab_expect(lab, real_at > 0, "the server counts the hit")
+	strip_counts(&s)
+	for side, i in sides {
+		lab_expect(lab, s.hits.counts[i].twice == int(side.wrong > 0), "%d taken off twice on %s's screen, which is wrong for %d ticks", s.hits.counts[i].twice, side.who, side.wrong)
+		if side.wrong > 0 do strip_found(&s, .bad, "%s's screen has Kate's health as low as %.0f, for %d ms; the server never has it under %.0f", side.who, side.lowest, strip_ms(side.wrong), left)
+		else do strip_found(&s, .good, "%s's screen never has Kate's health under the server's %.0f", side.who, left)
+	}
+}
+
+// A round goes off on Kate on Kate's own screen, and passes Kate on the server. Kate's own soldier is ahead
+// on that screen: it shows the server's tick of a while ago, with everyone in it, and Kate as Kate is now. So
+// Kate jumps into the round's way there, and in the same tick of the server Kate hasn't jumped yet.
+@(test)
+bug_09_struck_on_own_screen :: proc(t: ^testing.T) {
+	lab, john, kate, ok := stage(t, {60, 220}, {.M79, .AK74})
+	defer lab_close(lab)
+	if !ok do return
+	s := strip_open(lab, "An M79 round over someone's head", "Both on a ping of 150. John fires an M79 over Kate's head, and Kate jumps as the round comes.")
+	defer strip_close(&s)
+	strip_show(&s, .shots, .health)
+	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who jumps")
+	strip_run(&s, 30)
+	strip_begin(&s)
+	strip_view(&s, STAGE + {235, -40}, 430)
+	FIRE, JUMP :: 6, 12
+	HIGH :: 41 // how far over Kate's middle John aims: it falls on the way
+	end := 0
+	struck: [2]bool // Kate, by the round itself: on the server, and on Kate's screen
+	for tick in 1 ..= 200 {
+		john.aim = drawn(john, kate) + {0, -HIGH} if tick < FIRE + 3 else john.aim
+		john.buttons = {.Fire} if tick >= FIRE && tick < FIRE + 3 else {}
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		kate.buttons = {.Jump} if tick >= JUMP && tick < JUMP + 20 else {}
+		strip_tick(&s)
+		if tick == FIRE do strip_key(&s, "John fires")
+		if tick == JUMP do strip_key(&s, "Kate jumps")
+		for g, i in ([2]^game.Game{lab.sv.game, kate.world}) do for event in sa.slice(&g.output.events) {
+			hit := event.(game.Hit) or_continue
+			struck[i] ||= hit.target == kate.line.slot && hit.part != 0 // a blast alone has no part
+		}
+		for name, side in ([3]string{"the server", "John's screen", "Kate's screen"}) do if went_off(&s, side) {
+			strip_key(&s, "The round explodes on %s", name)
+			if side == 2 {
+				at, flies := flying(lab.sv.game, john, .M79)
+				if flies do strip_cell(&s, 0, .plain, "The round is %.0f units from Kate", utils.length(at - server_of(lab, kate).body.pos))
+			}
+			if side == 0 || end == 0 do end = tick + 40
+		}
+		if end > 0 && tick == end do break
+	}
+	strip_key(&s, "A moment after")
+	lab_expect(lab, len(s.blasts) > 0, "the round explodes")
+	blasts_found(&s, 1, "John's screen", "round", .M79)
+	blasts_found(&s, 2, "Kate's screen", "round", .M79)
+	switch {
+	case struck[1] && !struck[0]: strip_found(&s, .bad, "The round hits Kate on Kate's screen, and passes Kate on the server")
+	case struck[0] && !struck[1]: strip_found(&s, .bad, "The round hits Kate on the server, and not on Kate's screen")
+	case struck[0]:               strip_found(&s, .good, "The round hits Kate on Kate's screen and on the server")
+	case:                         strip_found(&s, .good, "The round hits Kate neither on Kate's screen nor on the server")
+	}
+	strip_counts(&s)
+	blast, _ := strip_blast(&s, 0)
+	seen, shown := strip_blast(&s, 2)
+	elsewhere := shown && (utils.length(seen.pos - blast.pos) > NEAR || blast.tick - seen.tick > SOON)
+	lab_expect(lab, s.hits.counts[1].on_me == int(elsewhere && struck[1]), "%d on Kate's own screen: struck there %v, elsewhere %v", s.hits.counts[1].on_me, struck[1], elsewhere)
+}
+
+// A gun let go of is there twice: the server's word of the things has it already, and the word that it was let
+// go of, which comes in the same packet, lays down another beside it. The next word takes that away.
+@(test)
+bug_10_gun_twice :: proc(t: ^testing.T) {
+	lab := lab_open(t, PING_33, map_name = MAP)
+	defer lab_close(lab)
+	john, kate, ok := lab_duel(lab, {STAGE + {60, 0}, STAGE + {190, 0}})
+	lab_expect(lab, ok, "both in")
+	if !ok do return
+	s := strip_open(lab, "A gun thrown away", "Both on a ping of 33. John throws a gun away.")
+	defer strip_close(&s)
+	rows(&s, "The screen of John (red), who throws it", "The screen of Kate (blue)")
+	strip_run(&s, 30)
+	strip_begin(&s)
+	strip_view(&s, STAGE + {125, -20}, 190)
+	guns_on :: proc(g: ^game.Game) -> (n: int) {
+		for thing in g.world.things do if thing.kind == .Weapon do n += 1
+		return
+	}
+	THROW :: 6
+	sides := [?]struct {who: string, g: ^game.Game, most, wrong, first, right: int} {
+		{who = "the server", g = lab.sv.game},
+		{who = "John's screen", g = john.world},
+		{who = "Kate's screen", g = kate.world},
+	}
+	over := 0
+	for tick in 1 ..= 120 {
+		john.aim = client_me(john).body.pos + {300, -60}
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		john.buttons = {.Drop} if tick >= THROW && tick < THROW + 3 else {}
+		strip_tick(&s)
+		if tick == THROW do strip_key(&s, "John throws the gun away")
+		for &side, i in sides {
+			n := guns_on(side.g)
+			side.most = max(side.most, n)
+			if n > 0 && side.first == 0 {
+				side.first = tick
+				strip_key(&s, "The gun is on %s", side.who)
+			}
+			if n > 1 {
+				if side.wrong == 0 do strip_key(&s, "%d guns are on %s", n, side.who)
+				side.wrong += 1
+				strip_cell(&s, i, .bad, "The one gun is here %d times", n)
+			} else if side.wrong > 0 && side.right == 0 {
+				side.right = tick
+				strip_key(&s, "One gun is on %s", side.who)
+			}
+		}
+		if over == 0 && sides[1].first > 0 && sides[2].first > 0 do over = tick + 20
+		if over > 0 && tick == over do break
+	}
+	strip_key(&s, "A moment after")
+	lab_expect(lab, sides[0].first > 0, "the server has the gun")
+	for side in sides do if side.first > 0 {
+		who := "The server" if side.g == lab.sv.game else side.who
+		if side.wrong > 0 do strip_found(&s, .bad, "%s has %d of the one gun, for %d ms", who, side.most, strip_ms(side.wrong))
+		else do strip_found(&s, .good, "%s has the one gun once", who)
+	}
+	strip_counts(&s)
+	for side, i in sides[1:] {
+		lab_expect(lab, s.hits.counts[i].guns_twice == int(side.wrong > 0), "%d guns twice on %s, which has too many for %d ticks", s.hits.counts[i].guns_twice, side.who, side.wrong)
+	}
 }

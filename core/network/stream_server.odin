@@ -47,6 +47,7 @@ STREAM_WORDS_KEPT :: 8 // words a snapshot keeps while there is a soldier or a t
 Server_Stream_Stats :: struct {
 	dropped:    u32, // client states that couldn't be read, or failed a check
 	unwritable: u32, // snapshots not sent because a value would not fit its width: a bug, not a size
+	squeezed:   u32, // snapshots that didn't fit a packet whole: something in them was held back
 }
 
 // Fresh for `round`: nothing received, nothing sent, so the first snapshot goes whole.
@@ -227,6 +228,7 @@ server_stream_snapshot :: proc(s: ^Server_Stream, g: ^game.Game, slot: game.Sold
 			s.sent_thing_word[w.tick % STREAM_RING] = m.thing_word
 			s.sent_round[w.tick % STREAM_RING] = m.match
 			s.sent_tick[w.tick % STREAM_RING] = w.tick
+			if event_max < WIRE_PER_PACKET do s.stats.squeezed += 1
 			return bytes
 		}
 		if bad { // a width too small somewhere: nothing to hold back would mend it, and a guess would cull
